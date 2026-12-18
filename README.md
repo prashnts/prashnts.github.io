@@ -4,28 +4,19 @@ This repo contains source code for my homepage at [noop.pw](https://noop.pw).
 
 You may be looking for source of my [resume](https://noop.pw/resume).
 
-[![Build Status](https://travis-ci.org/prashnts/prashnts.github.io.svg?branch=master)](https://travis-ci.org/prashnts/prashnts.github.io)
-[![Greenkeeper badge](https://badges.greenkeeper.io/prashnts/prashnts.github.io.svg)](https://greenkeeper.io/)
-
-[![Deploy to Netlify](https://www.netlify.com/img/deploy/button.svg)](https://app.netlify.com/start/deploy?repository=https://github.com/prashnts/prashnts.github.io)
-
 ## Quickstart
 
-**IMPORTANT**
+Node 22 or newer. `.npmrc` turns off install scripts.
 
-- The package dependencies are quite old and several projects have diverged significantly.
-- While I currently do not intend to upgrade everything, a DockerFile is provided to isolate supply chain risks while running locally.
-- Use docker compose to run the development server and ignore the following instructions.
-
-
-- Install packages. Use `npm install`, or `yarn install` if you use `yarnpkg`.
-- Build site using `npm run build`. The static content will be in `public` directory.
-- To use live-reload and in-built dev server, use `npm run start`.
-- Tests are written using `mocha` and `chai`. Use `npm run test` to run them.
+- `npm ci` installs the packages.
+- `npm start` builds into `public/`, serves it on [localhost:4282](http://localhost:4282), rebuilds and reloads the page on every change.
+- `npm run build` builds `public/` once. Netlify runs this on `develop` (`netlify.toml`).
+- `npm test` runs the `demi` tests (mocha + chai), `npm run lint` runs coffeelint.
+- `docker compose up` does the same as `npm start` inside a container.
 
 ## More info
-The resume is built using a combination of `pugjs` [template](riptide/markup/resume.jade) and `brunch` hooks.
-Content is structured in a [`yaml` file](riptide/vita.yaml), which is transformed using [`demi`](demi/demi.coffee).
+The build is [`build.coffee`](build.coffee): [Pug](riptide/markup) templates, [Stylus](riptide/styles) (with jeet and axis) and the CoffeeScript in `riptide/`.
+The resume content is structured in a [`yaml` file](riptide/vita.yaml), which is transformed using [`demi`](demi/demi.coffee).
 During transformation, the markdown in `yaml` is rendered to `html`, date-times are parsed and formatted to
 more human readable format, and then passed to the template which renders a static html.
 

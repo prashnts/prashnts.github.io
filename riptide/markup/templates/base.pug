@@ -1,11 +1,11 @@
-include ../partials/mixins.jade
+include ../partials/mixins.pug
 doctype html
 html
   head
     meta(charset='utf-8')
     meta(name='viewport' content='width=device-width, initial-scale=1')
     meta(http-equiv='X-UA-Compatible' content='IE=edge')
-    include ../partials/favicons.jade
+    include ../partials/favicons.pug
 
     block head
     block stylesheets
@@ -13,7 +13,7 @@ html
 
     if DEBUG
       script.
-        window.brunch = {server: '127.0.0.1:4282'};
+        new EventSource('/__reload').onmessage = function () { location.reload() };
   block body
     block scripts
       script(src='js/app.js')

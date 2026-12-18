@@ -1,4 +1,4 @@
-marked = require 'marked'
+{Marked} = require 'marked'
 moment = require 'moment'
 
 
@@ -69,13 +69,14 @@ class Demi
   renderMarkdown: (content) => @marked content
 
   _init_markdn: ->
-    renderer = new marked.Renderer
-    renderer.heading = (txt, level) ->
-      # Offset headings by two levels.
-      slug = txt.toLowerCase().replace /[^\w]+/g, '_'
-      lvl = level + 2
-      "<h#{lvl}>#{txt}</h#{lvl}>"
-    @marked = (dat) -> marked dat, renderer: renderer
+    md = new Marked
+      renderer:
+        heading: ({tokens, depth}) ->
+          # Offset headings by two levels.
+          txt = @parser.parseInline tokens
+          lvl = depth + 2
+          "<h#{lvl}>#{txt}</h#{lvl}>"
+    @marked = (dat) -> md.parse dat
 
 
 class Festus

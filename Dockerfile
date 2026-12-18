@@ -1,6 +1,6 @@
-FROM node:16
+FROM node:22-slim
 WORKDIR /app
-COPY package.json ./
-RUN npm install
+COPY package.json package-lock.json .npmrc ./
+RUN npm ci
 COPY . .
-CMD ["npm", "run", "start"]
+CMD ["npm", "start"]

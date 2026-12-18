@@ -1,4 +1,4 @@
-extends templates/base.jade
+extends templates/base.pug
 
 block prepend head
   -
@@ -58,7 +58,7 @@ block prepend body
         div.controls
           h1 Experience
         - var prev_xp = null
-        - each xp in vita_en.experience
+        each xp in vita_en.experience
           - pro = xp.professional ? 'pro' : 'academic'
           li(class= pro)
             aside
@@ -73,7 +73,7 @@ block prepend body
               //- ul.tags: each tag in xp.tags || []
               //-   li= tag
             div.description
-              !{xp.description}
+              | !{xp.description}
               if xp.links
                 div.extra_links
                   ul: each link in  xp.links
@@ -135,7 +135,7 @@ block prepend body
       ul: each package in vita_en.open_source
         li
           div.description
-            !{package.description}
+            | !{package.description}
             div.inline_info
               - pkg_url = 'https://github.com/' + package.repo
               p: +ilink('git', pkg_url)

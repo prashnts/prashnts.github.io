@@ -1,0 +1,7 @@
+# noop.pw: Netlify builds develop.
+[build]
+  command = "npm run build"
+  publish = "public"
+
+[build.environment]
+  NODE_VERSION = "22"

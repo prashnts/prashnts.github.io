@@ -5,7 +5,7 @@ yaml = require 'js-yaml'
 
 renderVita = (flpath, locale) ->
   festus = new Festus {separator: '->', locale: locale}
-  content = yaml.safeLoad fs.readFileSync flpath, 'utf-8'
+  content = yaml.load fs.readFileSync flpath, 'utf-8'
   festus.render content
 
 renderPdf = ->
