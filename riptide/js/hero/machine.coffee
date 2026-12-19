@@ -1,0 +1,513 @@
+# machine: limn as parts that move (stages, key, rack, tools, chain, fans, lid, A5 frame, sheet), built from the
+# CAD stream (cadstream) and drawn by toon; the film (story) moves it. The page object: window.limnHero.
+
+{IDENT, sub, add, scale, dot, cross, length, unit, smooth, M4, boxOfPoints, centre, union, span, basis} = require 'vec'
+{Mesh, Dyn, upload} = require 'glmesh'
+{Reader, Sink, decodePart, mainColour, partBox} = require 'cadstream'
+{Toon} = require 'toon'
+{Film} = require 'film'
+{GREEN, STEEL, KEEP, NOT_PLASTIC, PAINT, FILLS, INKS, GHOST, CELL, EXTRA_ID, PAPER_T} = require 'paint'
+
+PACE = 0.65                                     # film seconds per real second: calm, not a time-lapse
+QUALITY = [{dpr: 2, ss: 0}, {dpr: 2, ss: 1}, {dpr: 1, ss: 1}, {dpr: 0.75, ss: 1}]   # ss 0: 2 unless high-DPI
+
+class Hero
+  constructor: (@el, @meta, stream, opts = {}) ->
+    @probing = opts.probe or false
+    @marks = opts.marks or []
+    @see = opts.see
+    @canvas = document.createElement 'canvas'
+    @canvas.style.cssText = 'width: 100%; height: 100%; display: block'
+    @el.appendChild @canvas
+    @gl = @canvas.getContext 'webgl2', {antialias: false, alpha: true, premultipliedAlpha: false}
+    throw new Error 'no WebGL2' unless @gl
+    @s = stream
+    @palette = @meta.palette
+    @axes = @meta.axes
+    @pose = @meta.pose
+    @machine = {X: @pose.X, Y: @pose.Y, Z: @pose.Z}
+    @k = 0                                      # the K rack's travel, mm
+    @parts()
+    @lineInit()
+    @toon = new Toon @gl, probe: @probing
+    @setup()
+    @hat() unless @probing
+    @s = @meshes = null                         # all on the GPU now: the stream and the CPU's triangles can go
+    @ghost = 0
+    @highlight = -1
+    @cam = {at: centre(@world), yaw: 112, pitch: 44, zoom: @size * 0.4}
+    @level = 0
+    @clock = 0
+    @resize()
+    window.addEventListener 'resize', => @resize()
+    @film = new Film this, @shots(), @filmOpts()
+
+  # -- the player's side (lib/player) ----------------------------------------------------------------------------------
+  levels: QUALITY.length
+
+  quality: (level) ->
+    @level = level
+    @resize()
+
+  tick: (dt) ->                                 # dt real seconds: the film on, a visitor's turn, a frame
+    if @paused
+      @cam = Object.assign {}, @camBase
+    else
+      @clock += dt * PACE
+      @cam = @film.run @clock
+    @orbit?.apply @cam, dt
+    @draw()
+    @el.dataset.ready ?= 1
+
+  seek: (t, pause = false) ->                   # the film at time t (s)
+    @film.seek t
+    @cam = @film.cam
+    @paused = pause
+    @camBase = Object.assign {}, @cam
+    @clock = t
+
+  filmLength: -> @film.length()
+
+  camFor: (cam, t) -> @target cam, t            # for the film: what a shot's camera wants
+
+  resize: ->
+    css = @el.getBoundingClientRect()
+    q = QUALITY[@level]
+    dpr = Math.min(window.devicePixelRatio or 1, q.dpr)
+    @cw = Math.max 1, Math.round(css.width * dpr)
+    @ch = Math.max 1, Math.round(css.height * dpr)
+    @canvas.width = @cw
+    @canvas.height = @ch
+    ss = q.ss or (if dpr >= 2 then 1 else 2)    # high-DPI screens are sharp enough as they are
+    ss = 1 if @cw * @ch * 4 > 9e6
+    @toon.resize @cw, @ch, ss
+    @player?.poke()
+
+  # -- a frame ---------------------------------------------------------------------------------------------------------
+  draw: ->
+    T = @transforms()
+    @ledsTick() unless @probing
+    toon = @toon
+    for k in [0...5]                            # the dock's LEDs: lit in the ink of the tool in the slot
+      t = @slot?[k]
+      c = if t then t.ink.map((v) -> Math.min(1, v / 255 * 1.4 + 0.15)) else [0.08, 0.09, 0.1]
+      toon.lamps.set c, k * 3
+    toon.hi = if @cell > 0.01 and @cellPart >= 0    # the load cell, warm while it feels the pen
+      {part: @cellPart, col: CELL.map((v) -> v / 255), amt: 0.75 * @cell}
+    else
+      {part: @highlight, col: [1, 0.85, 0.3], amt: 0.45}
+    w = @world                                  # the ground shadow: an ellipse under the machine
+    ground = {at: [(w[0][0] + w[1][0]) / 2, (w[0][1] + w[1][1]) / 2, w[0][2]],
+              r: [(w[1][0] - w[0][0]) * 0.62, (w[1][1] - w[0][1]) * 0.62]}
+    toon.frame @cam, @size, ((tn) => @scene tn, T), ground
+
+  scene: (toon, T) ->
+    ghosting = @ghost > 0.01 and not @probing
+    for g in @groups when not ((ghosting or @hideGhost) and g.name is 'ghost') and not g.name.startsWith('see:')
+      toon.draw g.draw, T[g.name] or IDENT
+    toon.draw @ffcBuild(), T.Y if @ffc
+    toon.draw cb if (cb = @cablesBuild())
+    toon.draw @hatDraw if @hatDraw
+    @inkDraw toon, T
+    @overlays toon unless @probing
+    clear = (g for g in @groups when (ghosting and g.name is 'ghost') or g.name.startsWith('see:'))
+    if clear.length and not @hideGhost          # see-through bodies: colour only, no outlines
+      toon.clear =>
+        for g in clear
+          toon.alpha (if g.name is 'ghost' then 1 - @ghost else 0.28)
+          toon.draw g.draw, T[g.name]
+    return
+
+  # -- tooling (tools/probe.py): every record seen in these views, with its most pixels in any one view -------------
+  probe: (views) ->
+    seen = {}
+    @tools ?= []
+    read = =>
+      for id, n of @toon.seen()
+        seen[id] = Math.max(seen[id] or 0, n)
+    for v in views
+      if v.film?                                # a frame of the film, as the page shows it (+ a visitor's turn)
+        @seek v.film, true
+        @cam.yaw += v.dyaw or 0
+        @cam.pitch = Math.max(2, Math.min(86, @cam.pitch + (v.dpitch or 0)))
+      else
+        @machine = {X: v.X ? @pose.X, Y: v.Y ? @pose.Y, Z: v.Z ? @pose.Z}
+        @paper = @a5 = @lid = 0
+        shot = {look: (if v.look is 'machine' or not v.look then 'machine' else new RegExp(v.look)),
+                yaw: v.yaw, pitch: v.pitch, fill: v.fill or 0.95}
+        @cam = @target shot, 0
+        @ghost = 0
+      @draw()
+      read()
+      if @ghost > 0.01                          # what the see-through body shows: drawn without it
+        @hideGhost = true
+        @draw()
+        read()
+        @hideGhost = false
+    seen
+
+  # -- the model, sorted into the groups that move --------------------------------------------------------------------
+  groupOf: (label, p) ->
+    switch
+      when /6485K23/.test(p.n) and p.k is 'box' and @meta.extras then null           # boxes in the CAD: drawn as bearings
+      when /Key_Post|key-post/.test("#{p.p} #{p.n}") then null      # the key posts: taken off the machine
+      when /^Ref FFC/.test p.n then null                  # drawn as a rolling loop (ffcBuild): its bend is not in the CAD
+      when /Vacuum fan box lid|lid->box/.test p.n then 'lid'
+      when /fan 1 \(bed\) - Impeller/.test p.n then 'fan:1'
+      when /fan 2 \(exhaust\) - Impeller/.test p.n then 'fan:2'
+      when /Limn-A5-Paper-Frame-Base/.test(p.p) then 'a5'          # the frame and its pogo connector, one piece
+      when /^Chain link/.test label then (if @meta.joints?.chain then 'chain:' + p.n else null)
+      when /^Stage X/.test label then 'X'
+      when /^Stage Y/.test label then 'Y'
+      when /^Stage Z/.test label then (if GHOST.test(p.n) then 'ghost' else 'Z')
+      when /^Key/.test label then 'key'
+      when /^K rack/.test label then 'rack'
+      when /^Pogo/.test label then 'Z'
+      when /^Z lead screw/.test label then 'screw'
+      when /^NFC/.test label then 'nfc'
+      when /^(Tool on the head|Docked: )/.test label then 'tool:' + label
+      else 'frame'
+
+  parts: ->
+    rd = new Reader @s, @meta
+    sink = new Sink
+    meshes = {}
+    @groupOfPart = []
+    @dockItems = {}
+    for p, k in @meta.parts
+      label = @meta.groups[p.g]
+      g = @groupOf label, p
+      continue unless g
+      full = "#{label} / #{p.p} / #{p.n}"
+      mark = (m for m in @marks when m[0].test full)[0]
+      g = 'see:' + g if (@see?.test(full) and not mark) or mark?[2]     # marked parts stay solid unless ~see
+      @groupOfPart[k] = g
+      mesh = meshes[g] ?= new Mesh
+      name = "#{label} / #{p.p} / #{p.n}"
+      diag = length sub(p.b[3..5], p.b[0..2])
+      # coplanar faces of two parts: the smaller part wins, and every part a little differently, so one always does
+      bias = Math.min(1, Math.max(0, 1 - Math.log(Math.max(diag, 1)) / Math.log(400))) + (k % 13) * 0.02
+      main = mainColour @s, p.s, p.e
+      mc = @palette[main] or [0, 0, 0]
+      white = Math.min(mc...) >= 232 and Math.max(mc...) - Math.min(mc...) <= 16
+      paint = null
+      whole = false                             # repaint every face, not just the main colour's
+      if white and p.k isnt 'box' and not KEEP.test("#{p.p} / #{p.n}")
+        paint = if not NOT_PLASTIC.test(p.n) then GREEN else if /[Pp]ulley|Idler/.test(p.n) then STEEL else null
+      for [re, c] in PAINT when re.test name
+        paint = c
+      for [re, c] in @marks when re.test name   # inspection: marked parts in their colour (glowing if solid)
+        paint = c
+        whole = true
+      fill = null
+      for [re, c, depth] in FILLS when re.test p.n
+        fill = {c, depth}
+      fx = if /Tool-LED-Indicators|Led-diffuser/.test(p.n) then 'slot' else if /^LED - THT/.test(p.n) then 1 else 0
+      if whole and not g.startsWith 'see:'
+        fx = 1
+        bias += 2
+      top = p.b[5]
+      emit = (sink, at) =>
+        col = @palette[sink.pal]
+        col = paint if paint and (whole or sink.pal is main)
+        if fill
+          [lo, hi, nz] = sink.range()
+          if hi <= top + 0.03 and lo >= top - fill.depth and (hi <= top - 0.03 or nz < 0.3)
+            col = fill.c
+        id = if @probing then at + 1 else k
+        t = sink.t
+        for j in [0...t.length] by 6
+          f = fx
+          if fx is 'slot'                       # which slot's LED: the nearest dock item along the dock
+            f = 2 + @slotAt add(t[j], t[j + 1])
+          mesh.tri t[j], t[j + 1], t[j + 2], t[j + 3], t[j + 4], t[j + 5], col, id, bias, f
+        return
+      if fx is 'slot' and not @slotsAlong
+        @findDock()
+      rd.i = p.s
+      decodePart rd, p.e, sink, emit
+    @extrasBuild meshes
+    @meshes = meshes
+    @boxes = {}
+    for name, m of meshes
+      @boxes[name] = boxOfPoints m.view('p')
+    @world = union (b for n, b of @boxes when n isnt 'hat')
+    @size = length sub(@world[1], @world[0])
+
+  findDock: ->                                  # the five dock items, along the dock (41..45)
+    items = {}
+    for p in @meta.parts
+      m = p.p.match /Plot-Tool-Dock-Item\d*/
+      continue unless m and /^SOLID/.test p.n
+      (items[m[0]] ?= []).push partBox(p)
+    @dock = (centre(union b) for n, b of items)
+    @dock.sort (a, b) => dot(a, @axes.Y) - dot(b, @axes.Y)
+    @slotsAlong = (dot(c, @axes.Y) for c in @dock)
+
+  slotAt: (p) ->                                # p: a point summed twice (centroid trick), the nearest slot
+    y = dot(scale(p, 0.5), @axes.Y)
+    best = 0
+    for v, k in @slotsAlong when Math.abs(v - y) < Math.abs(@slotsAlong[best] - y)
+      best = k
+    best
+
+  # -- joints, tools, slots -------------------------------------------------------------------------------------------
+  setup: ->
+    gl = @gl
+    @findDock() unless @dock
+    @groups = ({name, draw: upload(gl, m)} for name, m of @meshes)
+    J = @meta.joints or {}
+    @keyAt = J.key?[0]
+    @keyDir = J.key?[1]
+    @rackDir = J.rack?[1] or [1, 0, 0]
+    @screwAt = J.screw?[0]
+    if J.chain                                  # the drag chain: pins in order, carriage end first
+      P = J.chain.pins
+      n = P.length - 1
+      @chain = {P, n, pitch: J.chain.pitch, order: J.chain.order,
+                t0: unit([P[1][0] - P[0][0], P[1][1] - P[0][1], 0]),
+                tn: unit([P[n][0] - P[n - 1][0], P[n][1] - P[n - 1][1], 0])}
+    @nfcDir = J.nfc?[1] or @axes.X
+    if @keyAt and @boxes.rack                   # which way the gear turns as the rack slides
+      r = sub centre(@boxes.rack), @keyAt
+      r = sub r, scale(@keyDir, dot(r, @keyDir))
+      @keySign = if dot(@rackDir, cross(@keyDir, unit r)) >= 0 then 1 else -1
+    # the RFID slide rests until the gantry reaches it, then rides along on its dowels (25 mm)
+    if @boxes.nfc
+      nb = @boxes.nfc
+      across = [@axes.Y, @axes.Z]
+      fronts = for p, k in @meta.parts when @groupOfPart[k] is 'X'
+        b = partBox p
+        hit = across.every (d) ->
+          [a0, a1] = span b, d
+          [b0, b1] = span nb, d
+          a0 < b1 and b0 < a1
+        continue unless hit
+        span(b, @axes.X)[1]
+      @nfcGap = if fronts.length then span(nb, @axes.X)[0] - Math.max(fronts...) else Infinity
+    # tools
+    @tools = []
+    for name, m of @meshes when name.replace(/^see:/, '').startsWith 'tool:'
+      label = name.replace(/^(see:)?tool:/, '')
+      parts = (p for p, k in @meta.parts when @groupOfPart[k] is name)
+      holder = (partBox(p) for p in parts when /holder body/.test p.n)
+      pens = (partBox(p) for p in parts when /^PEN /.test p.n)
+      ink = [60, 60, 70]
+      names = label + ' ' + (p.n for p in parts).join(' ')
+      for [re, c] in INKS when re.test names
+        ink = c
+      tip = null
+      if pens.length
+        low = pens.reduce (a, b) -> if b[0][2] < a[0][2] then b else a
+        tip = [(low[0][0] + low[1][0]) / 2, (low[0][1] + low[1][1]) / 2, low[0][2]]
+      tool = {name, label, ink, carried: /^Tool on the head/.test(label), at: [0, 0, 0], rel: [0, 0, 0], tip,
+              th7: holder.length > 0, holder: (if holder.length then centre(union holder) else centre(@boxes[name]))}
+      tool.tip = @meta.tip if tool.carried and @meta.tip
+      @tools.push tool
+    @carried = (t for t in @tools when t.carried)[0]
+    t.home = t.carried for t in @tools
+    # which slot each docked tool is in; where the head stands to seat a tool in each slot
+    @slot = (null for c in @dock)
+    for t in @tools when not t.carried
+      y = dot(t.holder, @axes.Y)
+      best = 0
+      for v, k in @slotsAlong when Math.abs(v - y) < Math.abs(@slotsAlong[best] - y)
+        best = k
+      @slot[best] = t
+    ref = (t for t in @tools when not t.carried and t.th7)[0] or (t for t in @tools when not t.carried)[0]
+    refSlot = @slot.indexOf ref
+    @homeSlots = @slot.slice()
+    rel = sub ref.holder, @dock[refSlot]        # a docked tool against its dock item
+    @seat = for c in @dock
+      d = sub add(c, rel), @carried.holder      # the head's shift that puts its tool there
+      {X: @pose.X + dot(d, @axes.X), Y: @pose.Y + dot(d, @axes.Y), Z: @pose.Z + dot(d, @axes.Z)}
+    # the paper and the pen's height on it
+    bed = (p for p in @meta.parts when /Vacuum bed body|Cutting Mat/.test p.n)[0]
+    @paperPart = if bed then @meta.parts.indexOf(bed) else 0
+    @paperZ = if bed then bed.b[5] else @world[0][2]
+    @tipOff = {X: 0, Y: 0}
+    @cellPart = if @probing then -1 else @meta.parts.findIndex (p) -> /PrintedCell/.test p.n
+    @paperId ?= 0
+    @ink = @carried.ink
+    # the vacuum: the fans turn on their axles (along y); the fan box's lid lifts off; the A5 frame snaps on
+    @fans = ({name, c: centre(@boxes[name])} for name in ['fan:1', 'fan:2'] when @boxes[name])
+    @a5Centre = if @boxes.a5 then centre(@boxes.a5) else [0, 0, 0]
+    @paperAt ?= [0, 0, @paperZ]
+    # the tool camera, under the carriage: 29.6 mm behind the pen and 5.05 to its side (lens.json), 14.4 over the paper
+    tip = @meta.tip or @carried.tip
+    @lens0 = add tip, add(scale(@axes.X, -29.6), scale(@axes.Y, 5.05))
+    @lens0[2] = @paperZ + 14.4
+    @air = @vac = @lid = @lamp = @scan = @lock = 0
+    @a5 = @paper = 0
+    @fanAngle = 0
+    @airMode = 'paper'
+    @airPaths()
+    # (the culled model has no records of the cable left, so its width and colour are kept here)
+    @ffc = {col: [242, 217, 140], x0: 68.7, x1: 79.2, id: (if @probing then 0 else EXTRA_ID - 3), dyn: new Dyn(@gl), key: null}
+
+  # -- where everything is now ----------------------------------------------------------------------------------------
+  offsets: ->                                   # the stages' shifts from the STEP pose, mm
+    o = {frame: [0, 0, 0]}
+    o.X = scale @axes.X, @machine.X - @pose.X
+    o.Y = add o.X, scale(@axes.Y, @machine.Y - @pose.Y)
+    o.Z = add o.Y, scale(@axes.Z, @machine.Z - @pose.Z)
+    o
+
+  transforms: ->
+    o = @offsets()
+    T = {frame: IDENT, X: M4.translate(o.X), Y: M4.translate(o.Y), Z: M4.translate(o.Z), hat: IDENT}
+    T.ghost = T.Z
+    T.rack = M4.translate add(o.Z, scale(@rackDir, @k))
+    T.key = if @keyAt then M4.mul(T.Z, M4.about(@keyAt, @keyDir, (@keySign or 1) * @k / 4.8)) else T.Z
+    turns = (@machine.Z - @pose.Z) / 0.5 * 2 * Math.PI       # M3 lead screw, 0.5 mm a turn
+    T.screw = if @screwAt then M4.mul(T.Y, M4.about(@screwAt, [0, 0, 1], turns)) else T.Y
+    push = Math.min(25, Math.max(0, (@machine.X - @pose.X) - (@nfcGap ? Infinity)))
+    T.nfc = M4.translate scale(@nfcDir, push)
+    T.lid = M4.translate [0, 10 * @lid, 96 * @lid]
+    for f in @fans or []
+      T[f.name] = M4.about f.c, [0, 1, 0], @fanAngle
+    T.a5 = @a5Matrix()
+    T.paper = @paperMatrix()
+    for t in @tools
+      t.at = add(o.Z, t.rel) if t.carried
+      T[t.name] = M4.translate t.at
+    if @chain                                   # each link turned about z and moved onto its new pins
+      pins = @chainShape o.Y
+      P = @chain.P
+      for i in [1..@chain.n]
+        a0 = Math.atan2 P[i][1] - P[i - 1][1], P[i][0] - P[i - 1][0]
+        a1 = Math.atan2 pins[i][1] - pins[i - 1][1], pins[i][0] - pins[i - 1][0]
+        T['chain:' + @chain.order[i]] = M4.mul M4.translate([pins[i - 1][0], pins[i - 1][1], 0]),
+          M4.mul(M4.rotate([0, 0, 1], a1 - a0), M4.translate([-P[i - 1][0], -P[i - 1][1], 0]))
+    for g in @groups when g.name.startsWith('see:') and not T[g.name]
+      T[g.name] = T[g.name[4..]] or IDENT
+    T
+
+  paperMatrix: ->                               # 1: above, on its way down; 0: on the bed; -1: taken away
+    u = @paper or 0
+    return IDENT if Math.abs(u) < 1e-4
+    c = @paperAt
+    if u > 0
+      M4.mul M4.translate([0, 0, 150 * u]), M4.about(c, [0, 0, 1], 0.2 * u)
+    else                                        # up over the rails first, then off to the side
+      v = -u
+      M4.mul M4.translate([-400 * smooth((v - 0.3) / 0.7), 0, 125 * smooth(v / 0.4)]), M4.about(c, [0, 0, 1], -0.2 * v)
+
+  # the A5 frame: 1 = held high over the bed, tilted, its top (back) edge low; 0.5 = that edge set down on the bed; 0 = swung
+  # down onto its magnets
+  a5Matrix: ->
+    u = @a5 or 0
+    return IDENT if Math.abs(u) < 1e-4 or not @boxes.a5
+    b = @boxes.a5
+    hinge = [0, b[0][1], b[0][2]]
+    tilt = 34 * Math.PI / 180
+    if u > 0.5
+      v = (u - 0.5) / 0.5
+      M4.mul M4.translate([0, 24 * v, 240 * v]), M4.about(hinge, [1, 0, 0], tilt)   # from high up, clear of the dock
+    else
+      M4.about hinge, [1, 0, 0], tilt * u / 0.5
+
+  worldOf: (X, Y) ->                            # where the pen's tip is over the paper for machine X, Y
+    add @meta.tip, add(scale(@axes.X, X - @pose.X), scale(@axes.Y, Y - @pose.Y))
+
+  lensNow: -> add @lens0, @offsets().Y
+
+  pick: (k) ->
+    t = @slot[k]
+    return unless t
+    t.rel = sub t.at, @offsets().Z
+    t.carried = true
+    @slot[k] = null
+    @carried = t
+    @ink = t.ink
+    @tipOff = {X: 0, Y: 0}                      # where its tip is against the first pen's: drawings line up
+    if t.tip and @meta.tip
+      d = sub add(t.tip, t.rel), @meta.tip
+      @tipOff = {X: dot(d, @axes.X), Y: dot(d, @axes.Y)}
+
+  drop: (k) ->
+    t = @carried
+    return unless t
+    t.at = add @offsets().Z, t.rel             # where it is now (a frame may not have drawn it there yet)
+    t.carried = false
+    @slot[k] = t
+    @carried = null
+
+  zFor: (h) ->                                  # the head's Z that holds the carried pen's tip h mm over the paper
+    t = @carried
+    return @machine.Z unless t?.tip
+    @pose.Z + (@paperZ + PAPER_T + h) - (t.tip[2] + t.rel[2])
+
+  penIsDown: -> @carried?.tip? and @machine.Z <= @zFor(0) + 0.01
+
+  tip: ->                                       # the carried pen's tip, now
+    t = @carried
+    return null unless t?.tip
+    add t.tip, t.at
+
+  boxOf: (look) ->                              # what a shot frames, where it is now (corners moved by each group)
+    T = @transforms()
+    lo = [Infinity, Infinity, Infinity]
+    hi = [-Infinity, -Infinity, -Infinity]
+    grow = (b, m) ->
+      for x in [b[0][0], b[1][0]]
+        for y in [b[0][1], b[1][1]]
+          for z in [b[0][2], b[1][2]]
+            q = [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13],
+                 m[2] * x + m[6] * y + m[10] * z + m[14]]
+            for a in [0..2]
+              lo[a] = Math.min lo[a], q[a]
+              hi[a] = Math.max hi[a], q[a]
+      return
+    switch
+      when look is 'machine' then return @world
+      when look is 'head'
+        for n in ['Z', 'ghost', 'key', 'rack'] when @boxes[n]
+          grow @boxes[n], T[n] or IDENT
+      when look is 'slot'
+        c = @dock[@focusSlot ? 0]
+        return [sub(c, [30, 30, 25]), add(c, [30, 30, 45])]
+      when look is 'sheet'                      # the sheet on the bed, and the pen's height over it
+        return [sub(@paperAt, [108, 76, 0]), add(@paperAt, [108, 76, 36])]
+      when look is 'touch'                      # the pen's tip on the paper and the head above it, up to the cell
+        p = @tip() or @lensNow()
+        return [[p[0] - 24, p[1] - 24, @paperZ], [p[0] + 24, p[1] + 24, p[2] + 62]]
+      when look is 'field'                      # what the tool camera sees, and the camera over it
+        l = @lensNow()
+        return [[l[0] - 14, l[1] - 14, @paperZ], [l[0] + 14, l[1] + 14, l[2] + 8]]
+      when look is 'lens'                       # the tool camera, the paper under it and the pen beside it
+        l = @lensNow()
+        p = @tip() or l
+        return [[Math.min(l[0], p[0]) - 22, Math.min(l[1], p[1]) - 22, @paperZ],
+                [Math.max(l[0], p[0]) + 22, Math.max(l[1], p[1]) + 22, l[2] + 16]]
+      else
+        for p, k in @meta.parts when @groupOfPart[k] and look.test("#{@meta.groups[p.g]} / #{p.p} / #{p.n}")
+          grow partBox(p), T[@groupOfPart[k]] or IDENT
+    [lo, hi]
+
+  target: (shot, t) ->                          # the camera a shot wants at its time t
+    [lo, hi] = @boxOf shot.look
+    yaw = shot.yaw + (shot.sway or 0) * Math.sin(t * 0.35)
+    pitch = shot.pitch
+    {right, up} = basis yaw, pitch
+    w = h = r = 0
+    mid = scale add(lo, hi), 0.5
+    for x in [lo[0], hi[0]]
+      for y in [lo[1], hi[1]]
+        for z in [lo[2], hi[2]]
+          c = sub [x, y, z], mid
+          w = Math.max w, Math.abs dot(c, right)
+          h = Math.max h, Math.abs dot(c, up)
+          r = Math.max r, length c
+    aspect = (@cw or 16) / (@ch or 9)
+    zoom = Math.max(h, w / aspect) / (shot.fill or 0.9)
+    {at: mid, yaw, pitch, zoom, clip: shot.clip or 0}  # clip: mm in front of the subject where the cut is
+
+Object.defineProperties Hero::,                 # where the film is (tools read these)
+  shot: get: -> @film.shot
+  stepAt: get: -> @film.stepAt
+
+for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink']
+  Object.assign Hero::, require(name)
+
+module.exports = {Hero}

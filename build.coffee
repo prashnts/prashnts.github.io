@@ -4,7 +4,9 @@
 #                                  rebuild + reload on changes
 #
 # markup/*.pug -> <name>.html (with the vitae from demi), styles -> css/app.css,
-# riptide/*.coffee -> js/app.js, assets/ copied as they are.
+# riptide/*.coffee -> js/app.js, riptide/js/*.coffee -> js/<name>.js, riptide/js/<name>/
+# (modules, with the riptide/lib/ ones they require) -> js/<name>.js,
+# assets/ copied as they are.
 
 fs = require 'fs'
 path = require 'path'
@@ -44,30 +46,68 @@ styles = ->
   fs.mkdirSync "#{OUT}/css", recursive: yes
   fs.writeFileSync "#{OUT}/css/app.css", css
 
-scripts = ->
-  # each riptide/*.coffee is a module: require('app').init() in the pages
-  mods = for f in fs.readdirSync(SRC) when f.endsWith '.coffee'
-    js = coffee.compile fs.readFileSync("#{SRC}/#{f}", 'utf8'), bare: yes
+bundle = (files, main) ->
+  # modules (name -> file) in one script, each loaded by require(name); window.require
+  # for app.js, a require of its own (run on main) for a page script
+  mods = for name, file of files
+    js = coffee.compile fs.readFileSync(file, 'utf8'), bare: yes, filename: file
     """
-    _m[#{JSON.stringify path.basename f, '.coffee'}] = function (module) {
+    _m[#{JSON.stringify name}] = function (module, require) {
     #{js}
     };
     """
+  """
+  (function () {
+  var _m = {}, _done = {};
+  var require = function (name) {
+    if (!(name in _done)) {
+      if (!(name in _m)) throw new Error('no module ' + name);
+      var module = {exports: {}};
+      _done[name] = module.exports;
+      _m[name](module, require);
+      _done[name] = module.exports;
+    }
+    return _done[name];
+  };
+  #{if main then '' else 'window.require = require;'}
+  #{mods.join '\n'}
+  #{if main then "require(#{JSON.stringify main});" else ''}
+  })();
+  """
+
+scripts = ->
+  # each riptide/*.coffee is a module: require('app').init() in the pages
+  files = {}
+  for f in fs.readdirSync(SRC) when f.endsWith '.coffee'
+    files[path.basename f, '.coffee'] = "#{SRC}/#{f}"
   fs.mkdirSync "#{OUT}/js", recursive: yes
-  fs.writeFileSync "#{OUT}/js/app.js", """
-    (function () {
-    var _m = {}, _done = {};
-    window.require = function (name) {
-      if (!(name in _done)) {
-        var module = {exports: {}};
-        _m[name](module);
-        _done[name] = module.exports;
-      }
-      return _done[name];
-    };
-    #{mods.join '\n'}
-    })();
-    """
+  fs.writeFileSync "#{OUT}/js/app.js", bundle files
+
+LIB = "#{SRC}/lib"
+
+pageScripts = ->
+  # riptide/js/*.coffee: one script per page that wants it, js/<name>.js;
+  # riptide/js/<name>/: the same made of modules, index.coffee first, with the
+  # riptide/lib/ modules they require (reusable: nothing page-specific in lib)
+  dir = "#{SRC}/js"
+  return unless fs.existsSync dir
+  for f in fs.readdirSync(dir)
+    full = "#{dir}/#{f}"
+    if f.endsWith '.coffee'
+      js = coffee.compile fs.readFileSync(full, 'utf8')
+      fs.writeFileSync "#{OUT}/js/#{path.basename f, '.coffee'}.js", js
+    else if fs.statSync(full).isDirectory()
+      files = {}
+      for m in fs.readdirSync(full) when m.endsWith '.coffee'
+        files[path.basename m, '.coffee'] = "#{full}/#{m}"
+      want = Object.keys files
+      while want.length                           # the lib modules required, and theirs
+        src = fs.readFileSync files[want.pop()], 'utf8'
+        for [_, name] from src.matchAll /require[ (]+['"]([\w-]+)['"]/g
+          continue if name of files or not fs.existsSync "#{LIB}/#{name}.coffee"
+          files[name] = "#{LIB}/#{name}.coffee"
+          want.push name
+      fs.writeFileSync "#{OUT}/js/#{f}.js", bundle(files, 'index')
 
 build = ->
   t = Date.now()
@@ -80,6 +120,7 @@ build = ->
     DEBUG: SERVE
   styles()
   scripts()
+  pageScripts()
   console.log "built #{OUT}/ in #{Date.now() - t} ms"
 
 build()
@@ -137,5 +178,24 @@ rebuild = ->
       console.error err.message
   , 100
 
-for dir in [SRC, 'demi']
-  fs.watch dir, recursive: yes, rebuild
+# what changed: every file's mtime and size, checked twice a second
+# (fs.watch's recursive mode on Linux can stop without a word;
+# 80 files are nothing to stat)
+stamp = ->
+  walk = (dir) ->
+    out = []
+    for e in fs.readdirSync dir, withFileTypes: yes
+      f = path.join dir, e.name
+      if e.isDirectory() then out.push walk(f)... else
+        st = fs.statSync f
+        out.push "#{f}:#{st.mtimeMs}:#{st.size}"
+    out
+  [walk(SRC)..., walk('demi')...].join '\n'
+
+last = stamp()
+setInterval ->
+  now = try stamp() catch then last
+  if now isnt last
+    last = now
+    rebuild()
+, 500

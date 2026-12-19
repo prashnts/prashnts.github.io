@@ -30,3 +30,9 @@ public/
 
 # Bower stuff.
 bower_components/
+
+# limn hero: the models the tooling uses (/models/cad/limn/hero); the page loads limn242c
+riptide/assets/etc/limn-hero/limn.*
+riptide/assets/etc/limn-hero/limn242.*
+riptide/assets/etc/limn-hero/limn242a.*
+riptide/assets/etc/limn-hero/limn242hw.*

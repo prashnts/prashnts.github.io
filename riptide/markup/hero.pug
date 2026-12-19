@@ -1,0 +1,16 @@
+//- dev page for the limn hero (not linked anywhere)
+extends templates/base.pug
+
+block prepend head
+  -
+    var page = {
+      title: 'no-op / limn hero (dev)',
+      url: 'https://noop.pw/hero',
+      description: "limn hero, work in progress",
+    }
+  +meta(page)
+
+block prepend body
+  body.hero-dev(style='margin: 0; background: #fefefe')
+    .limn-hero(data-model='/etc/limn-hero/limn242c' data-poster='/etc/limn-hero/poster.webp' data-alt='limn, a pen plotter, with a card it drew' style='width: 100vw; height: 100vh')
+    script(src='/js/hero.js')
