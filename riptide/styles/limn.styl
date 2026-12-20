@@ -1,0 +1,111 @@
+// noop.pw/limn: the hero is the first screen, its logo over it; one scroll down, the links and credits
+@require _solarized
+@require _typeface
+
+body.limn
+  height auto
+  margin 0
+  background #fefefe
+  color $base03
+
+  .limn-hero
+    position relative
+    width 100%
+    height 100vh
+    height 100svh
+    overflow hidden
+    // the film's first frame, baked (tools: stills at 0 s), shown at once; the canvas fades in over it (machine.coffee)
+    background #fefefe url('/etc/limn-hero/first-wide.webp') center / cover no-repeat
+    @media (max-aspect-ratio: 3/4)
+      background-image url('/etc/limn-hero/first-tall.webp')
+    @media (prefers-reduced-motion: reduce)
+      background-image url('/etc/limn-hero/poster.webp')
+
+  .hero-overlay
+    position absolute
+    left 22px
+    top 18px
+    z-index 1
+    pointer-events none             // the machine turns under it
+    > h1, > .subtitle               // on a light card: the film goes dark in its close-ups
+      background rgba(254, 254, 254, 0.82)
+      padding 0 12px
+    > h1
+      display inline-block
+      padding-top 9px
+      padding-bottom 4px
+      border-radius 10px 10px 0 0
+    > .subtitle                     // its text in the middle of its band, the band right under the name
+      padding-top 6px
+      padding-bottom 6px
+      border-radius 0 10px 10px 10px
+    h1
+      font 700 2.2em/1 type-karla
+      letter-spacing 0
+      margin 0
+    .subtitle
+      font 13px/1.4 type-fira
+      margin 0
+      color rgba($base03, 0.78)
+    a.home                          // back to the homepage, as the title reads: no-op / limn
+      pointer-events auto
+      font 400 0.42em type-fira
+      color rgba($base03, 0.6)
+      text-decoration none
+      vertical-align 0.5em
+      &:hover
+        color $base03
+    .hero-credit
+      opacity 0                     // hidden till a tune plays (no fade-out of an empty pill at load)
+    .hero-credit a
+      pointer-events auto
+
+  &.hero-tool .hero-overlay, &.hero-tool > main    // driven by the tools (probe, stills, bake): the machine only
+    display none
+
+  > main
+    max-width 640px
+    padding 40px 40px 80px
+    font-size 14px
+    h2
+      font-size 1em
+      font-weight 700
+      margin 36px 0 8px
+    ul
+      list-style-type none
+      margin 0
+      padding 0
+    ul.links li
+      display inline-block
+      margin-right 14px
+    ul.credits li
+      margin-bottom 4px
+    p.back
+      margin-top 48px
+    ul.features
+      list-style-type '->'
+      li
+        display list-item
+        padding-left 5px
+
+  .yt-embed
+    font 13px/1.4 type-fira
+    display flex
+    align-items center
+    justify-content center
+    aspect-ratio 16 / 9
+    max-width 640px
+    background #22262b url('/etc/limn-hero/video-banner.webp') center / cover no-repeat   // a frame of the
+    color #eee                                  // card video (meilleurs-voeux.mp4, its last), no YouTube fetched
+    border-radius 6px
+    text-decoration none
+    span
+      background rgba(20, 22, 26, 0.72)
+      padding 9px 16px
+      border-radius 18px
+      opacity 0.9
+    &:hover span
+      opacity 1
+  iframe.yt-embed
+    width 100%
+    border 0
