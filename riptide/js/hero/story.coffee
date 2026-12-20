@@ -3,10 +3,82 @@
 # drop, focus, clear) are here; methods of Hero.
 
 {lerp, smooth, snapIn} = require 'vec'
+{plan, fit} = require 'motion'
+{note} = require 'sound'
+
+# limn's motion (klipper/printer.cfg, limn.cfg, plot/tools.py): moves at these speeds and accelerations, in real time
+ACCEL = 3000                                    # mm/s2, XY
+Z_V = 5                                         # mm/s, Z's most (and its moves)
+Z_ACCEL = 100
+TRAVEL = 100                                    # F6000: travel, the way to the dock
+DOCK = 50                                       # F3000: into and out of a holder
+SLIDE = [8.5, 10]                               # a pick's last 8.5 mm into the holder, F600
+DRAW = 50                                       # F3000: a pen drawing
+FULL = 0.16                                     # mm a full step, A and B; Z's 0.0025
+Z_FULL = 0.0025
+BEAT = 0.16                                     # s, SING_MOVE's beat (motor_sing_beat)
+PICK_SONG = 'Bb3:1,Eb4:1,G4:2'                  # the way to a holder sings (MOTOR_SING): up fetching, down putting away
+RETURN_SONG = 'G4:1,Eb4:1,Bb3:2'
+Z_SONG = 'Bb6:9'                                # dock Z at B6b's speed
+TRAVEL_Z = 9.2                                  # _DOCK_TOOL's travel_z: Z goes no higher than 10 (position_max)
+FRONT = 49.6                                    # mm a holder's door (front_x 125) is short of its seat (pick_x)
+SWITCH = 1.8                                    # mm its switch (switch_x) is short of the seat
+# K's switch on the head reads the rack (v3, 12-12): triggered at the open end, half way and at the lock end; its
+# lever rides up there (mm of the drawn rack)
+K_SWITCH = [[-1, 0.45], [3.2, 4.3], [7.1, 9]]
+# LIT's piezo after K's strokes (klipper/limn.cfg, buzzer.cfg; M300: the tone, then as long a silence)
+K_BEEPS =
+  lock: [[1250, 50], [5100, 100]]               # _BUZZ_ACT, _BUZZ_K_LOCK
+  open: [[1250, 50], [5100, 100], [5100, 100]]  # _BUZZ_ACT, _BUZZ_K_UNLOCK
+
+# limn's bed mesh `plot` (its saved profile, 2026-12-20: X 22-70, Y 56-124, 4 x 5 points, mm), its mean taken off:
+# Z follows it while a plot runs. Drawn on a flat sheet, so only the lead screw and Z's whine show it
+MESH =
+  x: [22, 70]
+  y: [56, 124]
+  z: [[-0.632, -0.704, -0.688, -0.672], [-0.325, -0.363, -0.395, -0.439], [-0.086, -0.12, -0.195, -0.281],
+      [0.259, 0.225, 0.059, -0.147], [0.349, 0.315, 0.073, -0.158]]
+do ->
+  all = [].concat MESH.z...
+  mean = all.reduce(((a, b) -> a + b), 0) / all.length
+  MESH.z = (v - mean for v in row for row in MESH.z)
+
+meshAt = (X, Y) ->                              # bilinear, held at the edges outside (as Klipper clamps)
+  nx = MESH.z[0].length - 1
+  ny = MESH.z.length - 1
+  u = Math.max(0, Math.min(1, (X - MESH.x[0]) / (MESH.x[1] - MESH.x[0]))) * nx
+  v = Math.max(0, Math.min(1, (Y - MESH.y[0]) / (MESH.y[1] - MESH.y[0]))) * ny
+  i = Math.min nx - 1, Math.floor u
+  j = Math.min ny - 1, Math.floor v
+  fu = u - i
+  fv = v - j
+  r = MESH.z
+  lerp(lerp(r[j][i], r[j][i + 1], fu), lerp(r[j + 1][i], r[j + 1][i + 1], fu), fv)
+
+kLift = (k) ->                                  # K's switch lever: 1 where the rack holds it up, 0 between
+  best = 0
+  for [a, b] in K_SWITCH
+    best = Math.max best, Math.min(smooth((k - a + 0.35) / 0.35), smooth((b + 0.35 - k) / 0.35))
+  best
+
+sung = (d, ux, uy, feed, text) ->               # SING_MOVE (ext/limn/motor_tune.py sing_points): the leg at feed,
+  notes = for tok in text.split ','            # then the notes into its stop, each at the speed that runs the busier
+    [name, beats] = tok.split ':'               # motor at its pitch; a leg the motif fills (80 %) is all motif
+    [note(name), +beats]
+  speeds = if ux? then (hz * FULL / Math.max(Math.abs(ux + uy), Math.abs(ux - uy)) for [hz] in notes)
+  else (hz * Z_FULL for [hz] in notes)
+  return [{len: d, v: feed}] if Math.max(speeds...) > (if ux? then Infinity else Z_V)
+  lens = (speeds[i] * b * BEAT for [hz, b], i in notes)
+  motif = lens.reduce ((a, b) -> a + b), 0
+  if motif >= 0.8 * d
+    ({len: l * d / motif, v: speeds[i]} for l, i in lens)
+  else
+    [{len: d - motif, v: feed}].concat({len: l, v: speeds[i]} for l, i in lens)
 
 K_OPEN = 0                                      # the K rack's travel, mm: 0 = the key lines up with the keyhole
 K_LOCK = 7.54                                   # the key a quarter turn on (the rack's pinion: 4.8 mm)
-TWEENS = ['k', 'ghost', 'vac', 'lid', 'a5', 'paper', 'air', 'lamp', 'scan', 'lock', 'cell']
+K_HALF = K_LOCK / 2                             # a pick's lock 1 stops here, on its middle detent (rack v3, 12-12)
+TWEENS = ['mesh', 'ghost', 'vac', 'lid', 'a5', 'paper', 'air', 'lamp', 'scan', 'lock', 'cell']
 EASES =
   frame: (u) ->                                 # the A5 frame set down on its top edge, then swung down: a snap
     if u < 0.45 then 0.5 * smooth(u / 0.45) else 0.5 + 0.5 * snapIn((u - 0.45) / 0.55)
@@ -22,29 +94,63 @@ ring = (cx, cy, r, n = 40) ->
     a = 2 * Math.PI * i / n
     [cx + r * Math.cos(a), cy + r * Math.sin(a)]
 
+CREDITS =                                       # what a tune is, in the corner while it plays (the user's words)
+  fmart: ['Taiwan FamilyMart jingle ©', 'music: Yasushi Inada (稲田康)', 'https://www.family.com.tw/Marketing/zh']
+  fanfare: 'New Year fanfare'
+
 module.exports =
+  kLift: kLift
+
   filmOpts: -> {tweens: TWEENS, eases: EASES}
 
   still: -> @seek @film.timeOf('held') + 1.62     # when it doesn't play by itself: the card done, the frame off
 
   # -- the film: shots of moves --------------------------------------------------------------------------------------
-  # A step: ['move', {X, Y, Z}, s] eased; a move with `pen` (the tip's height over the paper, mm) is in the sheet's
+  # A step: ['move', {X, Y, Z}] at limn's speeds and accelerations, in real time ({F: mm/s, sing: notes, slide:
+  # [mm, mm/s] the last mm slower}; s instead: a move timed by hand, the probe's); `up`: Z only if higher; a move with `pen` (the tip's height over the paper, mm) is in the sheet's
   # coordinates: X, Y where the carried pen's tip lands, Z from its length; ['line', [[x, y]...], mm/s] pen down
-  # along a path (sheet coordinates); ['k', mm, s] (K_OPEN, K_LOCK); ['drop', slot], ['pick', slot], ['ghost', 0..1, s],
+  # along a path (sheet coordinates); ['k', mm] K to there at K_LOCK's speed (K_OPEN, K_LOCK); ['drop', slot], ['pick', slot], ['ghost', 0..1, s],
   # ['cell', 0..1, s] (the load cell feels the touch), ['lamp' | 'scan' | 'lock', 0..1, s] (the tool camera),
   # ['wait', s], ['clear'], ['focus', slot] (the 'slot' camera's slot). Film (lib/film) plays the waits and the tweens.
+  # A shot's label names it on the timeline (the same label twice in a row: one stretch).
   shots: ->                                    # the film: the shots, and what they need (@start, @crosses)
     s41 = @seat[0]
     s45 = @seat[4]                              # the last slot: its pick is seen from the dock's end
-    out = (s) -> {X: s.X - 32, Y: s.Y, Z: s.Z}
-    back = (s) -> {X: s.X - 48, Y: s.Y, Z: s.Z + 4}  # clear of the tool it just left
-    @start = {X: 0, Y: @pose.Y, Z: @pose.Z + 14}    # parked at the back, out of the frame's way
+    back = (s) -> {X: s.X - 48, Y: s.Y, Z: TRAVEL_Z}  # clear of the tool it just left
+    rest = (sec) => ['wait', sec * @pace]       # limn's G4s and checks, in real seconds
+    # a tool change as limn's macros make it (klipper/limn.cfg _DOCK_TOOL, _DOCK_PICK_*, _DOCK_RETURN_*; the
+    # holders' X from the live dock_slots: the seat = pick_x, the switch 1.8 short of it, front_x 49.6 out)
+    # the way to a holder's door: Z to travel_z, X back to front_x if past it, the move along the dock singing
+    # into the door, Z down singing (MOTOR_SING on)
+    trip = (s, song) -> [['move', {Z: TRAVEL_Z}, {sing: Z_SONG}], ['move', {X: s.X - FRONT, past: true}],
+                         ['move', {X: s.X - FRONT, Y: s.Y}, {sing: song}], ['move', {Z: s.Z}, {sing: Z_SONG}]]
+    # a pick: K opens at the door (its stroke runs whole, open or not), in at F3000 then F600; lock 1 stops half
+    # way on a tool, which comes out with the head: back 8.5 at F600, to the switch's at F1200; lock 2; out at F3000;
+    # then X and Y home (G28 X Y: 65 mm/s, back 5, in again at half) and the chirps (done, picked)
+    pickAt = (s, k) -> trip(s, PICK_SONG).concat [
+      ['focus', k], ['k', K_OPEN], ['move', {X: s.X - 8.5}, {F: DOCK}], ['move', {X: s.X}, {F: 10}], rest(0.3),
+      ['k', K_LOCK, K_HALF], ['pick', k], rest(0.3), ['move', {X: s.X - 8.5}, {F: 10}],
+      ['move', {X: s.X - SWITCH - 11.8}, {F: 20}], rest(0.5), ['k', K_LOCK], rest(0.3),
+      ['move', {X: s.X - FRONT}, {F: DOCK}], rest(0.8)]
+    # G28 X Y as the desk's mic heard it (12-19, matrix.wav 76.7-80.7 s): each pass stops dead on its switch (a
+    # knock), Klipper pauses ~0.4 s, backs off 5 and comes in again at half speed; ~0.5 s, then Y the same
+    homed = [['move', {X: 0}, {F: 65, hit: true}], rest(0.4), ['move', {X: 5}, {F: 65}],
+             ['move', {X: 0}, {F: 32.5, hit: true}], rest(0.5), ['move', {Y: 0}, {F: 65, hit: true}], rest(0.25),
+             ['move', {Y: 5}, {F: 65}], ['move', {Y: 0}, {F: 32.5, hit: true}], rest(0.8),
+             ['tune', 'done'], rest(0.1), ['tune', 'picked'], ['mesh', 1, 0.3]]
+    # a return: the mesh off, the way in, in locked to 11.8 short of the switch, tare, K opens in the holder, the
+    # tool pushed on past the switch (F1200, F600; its magnets pull it home), out at F3000, the chirp
+    returnAt = (s, k) -> [['mesh', 0, 0.2]].concat trip(s, RETURN_SONG), [
+      ['focus', k], ['move', {X: s.X - SWITCH - 11.8}, {F: DOCK}], rest(0.7), ['k', K_OPEN], rest(0.5),
+      ['move', {X: s.X - SWITCH - 2}, {F: 20}], ['move', {X: s.X - SWITCH + 0.2}, {F: 10}], rest(0.3),
+      ['drop', k, SWITCH - 0.2], rest(0.8), ['move', {X: s.X - FRONT}, {F: DOCK}], rest(0.3), ['tune', 'returned']]
+    @start = {X: 0, Y: @pose.Y, Z: TRAVEL_Z}    # parked at the back, out of the frame's way
     # a card, as limn plots one: the first pen draws two registration crosses and its part (the petals); the
     # second pen's part (centre, stem, leaves) has to meet it, so the camera finds the crosses first
     # raw: drawn where the machine is sent, as a pen not yet measured draws (it lands off by its own offset)
-    path = (pts, speed, raw = false) -> [['move', {X: pts[0][0], Y: pts[0][1], pen: 3, raw}, 0.9],
-                                         ['move', {pen: 0, raw}, 0.3], ['line', pts, speed, raw], ['move', {pen: 3, raw}, 0.3]]
-    crossAt = (x, y, s, raw) -> path([[x - s, y], [x + s, y]], 24, raw).concat path([[x, y - s], [x, y + s]], 24, raw)
+    path = (pts, raw = false) -> [['move', {X: pts[0][0], Y: pts[0][1], pen: 3, raw}],
+                                  ['move', {pen: 0, raw}], ['line', pts, DRAW, raw], ['move', {pen: 3, raw}]]
+    crossAt = (x, y, s, raw) -> path([[x - s, y], [x + s, y]], raw).concat path([[x, y - s], [x, y + s]], raw)
     @crosses = [[14, 30], [104, 142]]
     # the second pen's offset, as limn measures it: it draws a cross of its own beside the first pen's, the camera
     # centres on each; the difference is where the new pen lands against the first
@@ -63,58 +169,59 @@ module.exports =
         w = k * 4.2 * Math.sin(Math.PI * u)
         [x + d[0] * 15 * u + n[0] * w, y + d[1] * 15 * u + n[1] * w]
       edge(1).concat edge(-1)
-    red = crossAt(@crosses[0]..., 4).concat crossAt(@crosses[1]..., 4), path(petals, 34)
-    second = path(middle, 26).concat path(stem, 26), path(leaf(stemFrom + 22, F.Y + 2.6, 1), 26),
-      path(leaf(stemFrom + 36, F.Y + 2.9, -1), 26)
-    camAt = (c) -> {X: c[0] + 29.6, Y: c[1] - 5.05, Z: @pose.Z + 6}   # the tool camera over a point of the sheet
+    red = crossAt(@crosses[0]..., 4).concat crossAt(@crosses[1]..., 4), path(petals)
+    second = path(middle).concat path(stem), path(leaf(stemFrom + 22, F.Y + 2.6, 1)),
+      path(leaf(stemFrom + 36, F.Y + 2.9, -1))
+    camAt = (c) -> {X: c[0] + 29.6, Y: c[1] - 5.05, Z: TRAVEL_Z}   # the tool camera over a point of the sheet
     camAt = camAt.bind this
     [
       # a sheet goes on the bed and the vacuum takes it (the air down through it); the A5 frame goes on top edge
       # first, then swings down and snaps
-      {cam: {look: /^Composant5|Vacuum bed body/, yaw: 200, pitch: 40, fill: 0.84}, steps: [
+      {label: 'sheet', cam: {look: /^Composant5|Vacuum bed body/, yaw: 200, pitch: 40, fill: 0.84}, steps: [
         ['wait', 0.4], ['paper', 0, 2.0], ['vac', 1, 0.5], ['air', 1, 0.5, 'paper'], ['wait', 1.4], ['air', 0, 0.5],
         ['a5', 0, 2.2, 'frame'], ['wait', 0.3]]}
-      # pick 41: the key opens before the head goes in, locks once it is there
-      {cam: {look: /Dock-Item|DockBase|^Docked/, yaw: 72, pitch: 38, fill: 0.85}, steps: [
-        ['move', out(s41), 1.8], ['focus', 0], ['k', K_OPEN, 0.7], ['move', s41, 1.1], ['k', K_LOCK, 0.8],
-        ['pick', 0], ['wait', 0.2], ['move', out(s41), 1.0]]}
-      {cam: {look: 'sheet', yaw: 112, pitch: 50, fill: 0.95, sway: 5}, steps: red}
-      {cam: {look: /Dock-Item|DockBase|^Docked/, yaw: 72, pitch: 38, fill: 0.85}, steps: [
-        ['move', out(s41), 1.8], ['focus', 0]]}
-      {cam: {look: 'slot', yaw: 48, pitch: 32, fill: 0.6}, steps: [
-        ['move', s41, 1.3], ['k', K_OPEN, 0.8], ['drop', 0], ['wait', 0.3], ['move', out(s41), 1.0]]}
-      # the empty head: K as it is (the key turning in its keyhole), then see-through; it ends locked
-      {cam: {look: /Limn-Toolchanger-Head|plot-lock|plot-linear-gear/, yaw: 62, pitch: 22, fill: 0.62, clip: 34}, steps: [
-        ['move', back(s41), 1.0], ['k', K_LOCK, 1.1], ['wait', 0.3], ['k', K_OPEN, 1.1], ['wait', 0.4],
-        ['ghost', 0.86, 0.8], ['k', K_LOCK, 1.0], ['wait', 0.3], ['k', K_OPEN, 1.0], ['wait', 0.3], ['k', K_LOCK, 1.0],
+      # pick 41, from home (the empty head's key open since its last return); after it a plot loads its bed mesh:
+      # from then on Z follows the sheet's surface (lead screw, Z's whine)
+      {label: 'pick', cam: {look: /Dock-Item|DockBase|^Docked/, yaw: 72, pitch: 38, fill: 0.85}, steps: pickAt(s41, 0)}
+      {label: 'draw', cam: {look: 'sheet', yaw: 112, pitch: 50, fill: 0.95, sway: 5}, steps: homed.concat red}
+      # 41 back: the way along the dock, then in close
+      {label: 'return', cam: {look: /Dock-Item|DockBase|^Docked/, yaw: 72, pitch: 38, fill: 0.85}, steps: returnAt(s41, 0)[...6]}
+      {label: 'return', cam: {look: 'slot', yaw: 48, pitch: 32, fill: 0.6}, steps: returnAt(s41, 0)[6..]}
+      # the empty head: K as it is (the key turning in its keyhole), then see-through: Family Mart's chime, K on the
+      # bass (only with no tool on, the key open), the melody shaken in place; it ends locked
+      {label: 'key ♪', cam: {look: /Limn-Toolchanger-Head|plot-lock|plot-linear-gear/, yaw: 62, pitch: 22, fill: 0.62, clip: 34}, steps: [
+        ['move', back(s41)], ['k', K_LOCK], ['wait', 0.3], ['k', K_OPEN], ['wait', 0.4],
+        ['ghost', 0.86, 0.8], ['wait', 0.3], ['tune', 'fmart'], ['wait', 0.4], ['k', K_LOCK],
         ['wait', 0.2], ['ghost', 0, 0.7]]}
-      # pick 45, seen side-on from the end of the dock: open at the door, in, lock
-      {cam: {look: 'slot', yaw: 182, pitch: 16, fill: 0.55, clip: 34}, steps: [
-        ['focus', 4], ['move', out(s45), 1.8], ['k', K_OPEN, 0.8], ['move', s45, 1.2], ['k', K_LOCK, 0.8],
-        ['pick', 4], ['wait', 0.3], ['move', out(s45), 1.0]]}
+      # pick 45, seen side-on from the end of the dock; then home, wide
+      {label: 'pick', cam: {look: 'slot', yaw: 182, pitch: 16, fill: 0.55, clip: 34}, steps: [['focus', 4]].concat pickAt(s45, 4)}
+      {label: 'home', cam: {look: 'machine', yaw: 150, pitch: 46, fill: 0.92}, steps: homed}
       # the new pen's height: it comes down on the paper until the load cell in the head feels it
-      {cam: {look: 'touch', yaw: 150, pitch: 18, fill: 0.8, clip: 95}, steps: [
-        ['move', {X: 18, Y: 146, pen: 6}, 1.6], ['move', {pen: 1.2}, 0.5], ['move', {pen: 0}, 1.1], ['cell', 1, 0.2],
-        ['wait', 0.7], ['cell', 0, 0.3], ['move', {pen: 4}, 0.4]]}
+      {label: 'touch', cam: {look: 'touch', yaw: 150, pitch: 18, fill: 0.8, clip: 95}, steps: [
+        ['move', {X: 18, Y: 146, pen: 6}], ['move', {pen: 1.2}], ['move', {pen: 0}, 1.1], ['cell', 1, 0.2],
+        ['wait', 0.7], ['cell', 0, 0.3], ['move', {pen: 4}]]}
       # where it lands: it draws a cross of its own beside the first pen's, the camera centres on each
-      {cam: {look: 'lens', yaw: 90, pitch: 30, fill: 0.75, clip: 40}, steps: crossAt(14, 38, 4, true)}
-      {cam: {look: 'field', yaw: 90, pitch: 26, fill: 0.8, clip: 40}, steps: [
-        ['move', camAt([14, 34]), 1.4], ['lamp', 1, 0.4], ['aim', 0], ['scan', 1, 1.0], ['lock', 1, 0.15],
-        ['wait', 0.6], ['aim', 1], ['lock', 0, 0.01], ['scan', 0, 0.01], ['scan', 1, 1.1], ['lock', 1, 0.15],
-        ['wait', 0.9], ['lamp', 0, 0.4], ['lock', 0, 0.01], ['scan', 0, 0.01], ['aim', 0, true]]}
-      {cam: {look: 'sheet', yaw: 136, pitch: 54, fill: 0.9, sway: 5}, steps: second}
+      {label: 'cross', cam: {look: 'lens', yaw: 90, pitch: 30, fill: 0.75, clip: 40}, steps: crossAt(14, 38, 4, true)}
+      # as limn does it: the camera over one cross, found; over the other, found
+      {label: 'camera', cam: {look: 'field', yaw: 90, pitch: 26, fill: 0.8, clip: 40}, steps: [
+        ['move', camAt(@crosses[0])], ['lamp', 1, 0.4], ['aim', 0, true], ['scan', 1, 0.9], ['lock', 1, 0.15],
+        ['wait', 0.6], ['lock', 0, 0.01], ['scan', 0, 0.25], ['aim', 1, true], ['move', camAt([14, 38])],
+        ['scan', 1, 0.9], ['lock', 1, 0.15], ['wait', 0.9], ['lamp', 0, 0.4], ['lock', 0, 0.01], ['scan', 0, 0.01],
+        ['aim', 0, true]]}
+      # the card is done: limn plays its New Year fanfare on the X/Y motors (each note a move at its speed)
+      {label: 'draw ♪', cam: {look: 'sheet', yaw: 136, pitch: 54, fill: 0.9, sway: 5}, steps: second.concat [
+        ['move', {pen: 8}], ['tune', 'fanfare'], ['wait', 0.4]]}
       # 45 back in its slot: in locked, open, out
-      {cam: {look: /Dock-Item|DockBase|^Docked/, yaw: 84, pitch: 38, fill: 0.85}, steps: [
-        ['move', out(s45), 1.4], ['focus', 4], ['move', s45, 0.8], ['k', K_OPEN, 0.5], ['drop', 4],
-        ['move', out(s45), 0.7], ['move', @start, 1.4], ['k', K_LOCK, 0.6]]}
+      {label: 'return', cam: {look: /Dock-Item|DockBase|^Docked/, yaw: 84, pitch: 38, fill: 0.85}, steps: returnAt(s45, 4).concat [
+        ['move', @start]]}
       # the frame comes off; the sheet is still held by the vacuum
-      {name: 'held', cam: {look: /^Composant5|Vacuum bed body/, yaw: 200, pitch: 40, fill: 0.84}, steps: [
+      {label: 'frame off', name: 'held', cam: {look: /^Composant5|Vacuum bed body/, yaw: 200, pitch: 40, fill: 0.84}, steps: [
         ['a5', 1, 1.6], ['air', 1, 0.5, 'paper'], ['wait', 1.0]]}
       # the air's whole way, with the fan box's lid off: from under the paper through both blowers in series and
       # out; then the vacuum stops
-      {cam: {look: /Vacuum fan box \(|Sunon|hose port/, yaw: 84, pitch: 24, fill: 0.86}, steps: [
+      {label: 'vacuum', cam: {look: /Vacuum fan box \(|Sunon|hose port/, yaw: 84, pitch: 24, fill: 0.86}, steps: [
         ['lid', 1, 1.4], ['air', 1, 0.3, 'all'], ['wait', 4.2], ['air', 0, 0.5], ['vac', 0, 0.8], ['lid', 0, 1.2]]}
-      {cam: {look: /^Composant5|Vacuum bed body/, yaw: 200, pitch: 40, fill: 0.84}, steps: [
+      {label: 'sheet out', cam: {look: /^Composant5|Vacuum bed body/, yaw: 200, pitch: 40, fill: 0.84}, steps: [
         ['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
     ]
 
@@ -129,12 +236,17 @@ module.exports =
     @drop 0
     @ink = @slot[0].ink
     @machine = Object.assign {}, @start
-    @k = K_LOCK                                 # the empty head rests with its key turned
+    @atStop = {X: @machine.X <= 0.02, Y: @machine.Y <= 0.02}   # parked at X0: its switch already pressed
+    @k = K_OPEN                                 # the empty head: its key open since its last return
+    @kDrive = false
     @ghost = 0
     @paper = @a5 = 1                            # the sheet above the bed, the frame lifted
     @air = @vac = @lid = @lamp = @scan = @lock = @cell = 0
     @aim = 0
     @aimFrom = null
+    @tuneSound = null
+    @mesh = 0
+    @sucked = false
     @fanAngle = 0
     @runT = 0
     @lineClear()
@@ -144,8 +256,17 @@ module.exports =
     @fanAngle += Math.max(0, t - (@runT or 0)) * 2 * Math.PI * 0.8 * @vac     # the blowers, slowed for the eye
     @runT = t
     @filmT = t
+    @tuneSound = null                           # a tune in place sets its notes again while it plays
+    @credit = null
 
-  after: -> @trace()
+  after: ->
+    @zMesh = (@mesh or 0) * meshAt(@machine.X, @machine.Y)
+    for a in ['X', 'Y']                         # the X and Y endstops (micro switches at 0): pressed, let go
+      was = @atStop?[a] ? false
+      now = @machine[a] <= 0.02
+      @sfx 'click', (if now then 0.7 else 0.3) if now isnt was
+      (@atStop ?= {})[a] = now
+    @trace()
 
   stepBegin: (step) ->                          # a step of limn's own starts: its length, s
     @from = {X: @machine.X, Y: @machine.Y, Z: @machine.Z}
@@ -157,27 +278,82 @@ module.exports =
           X: if to.X? then to.X - sh.X else @machine.X
           Y: if to.Y? then to.Y - sh.Y else @machine.Y
           Z: if to.pen? then @zFor(to.pen) else (to.Z ? @machine.Z)
-        step[2]
+        @to.Z = Math.max @to.Z, @machine.Z if to.up
+        @to.X = @machine.X if to.past and @machine.X <= @to.X   # only back to there if past it
+        @plan = @movePlan @from, @to, step[2]
+        @plan.length * @pace
+      when 'k'                                  # K_LOCK / K_UNLOCK: always the whole stroke (16 units at 8 u/s,
+        @kFrom = @kWas = @k                     # 2 s); the rack goes as far as it can (step[2]: where it stops)
+        @kTo = step[2] ? step[1]
+        K_LOCK / @kSpeed * @pace
+      when 'tune'
+        @tuneBase = {X: @machine.X, Y: @machine.Y, Z: @machine.Z}
+        @tuneLength step[1]
       when 'line'
         pts = step[1]
         dist = [0]
         for i in [1...pts.length]
           dist.push dist[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
         @lineDist = dist
-        dist[dist.length - 1] / step[2]
+        @plan = plan [{len: dist[dist.length - 1], v: step[2]}], ACCEL
+        @plan.length * @pace
       else 0
+
+  movePlan: (a, b, spec) ->                     # a move from a to b as limn makes it (or in `spec` s, by hand) ->
+    dxy = Math.hypot b.X - a.X, b.Y - a.Y         # {length, pos(t) -> [XY's part of the way, Z's]}
+    dz = b.Z - a.Z
+    if typeof spec isnt 'number' and dxy > 0.5 and Math.abs(dz) > 0.05   # Z on its own, as limn's moves go: up
+      mid = if dz > 0 then {X: a.X, Y: a.Y, Z: b.Z} else {X: b.X, Y: b.Y, Z: a.Z}   # first, or down last
+      p1 = @movePlan a, mid, spec
+      p2 = @movePlan mid, b, spec
+      zFirst = dz > 0
+      return
+        length: p1.length + p2.length
+        pos: (t) ->
+          [x1, z1] = p1.pos t
+          [x2, z2] = p2.pos t - p1.length
+          if zFirst then [x2, z1] else [x1, z2]
+    @leg a, b, spec
+
+  leg: (a, b, spec) ->
+    dx = b.X - a.X
+    dy = b.Y - a.Y
+    dz = b.Z - a.Z
+    dxy = Math.hypot dx, dy
+    len = Math.hypot dxy, dz
+    accel = ACCEL
+    cap = Infinity
+    if Math.abs(dz) > 1e-6                      # Z in it: Z's limits, along the whole move
+      accel = Math.min accel, Z_ACCEL * len / Math.abs(dz)
+      cap = Z_V * len / Math.abs(dz)
+    if typeof spec is 'number'
+      p = fit len, spec, accel
+    else
+      spec ?= {}
+      feed = Math.min(spec.F ? TRAVEL, cap)
+      legs = if spec.sing and len > 1e-6 and (dxy < 1e-6 or Math.abs(dz) < 1e-6)
+        if dxy > 1e-6 then sung(len, dx / dxy, dy / dxy, feed, spec.sing) else sung(len, null, null, feed, spec.sing)
+      else if spec.slide and len > spec.slide[0]
+        [{len: len - spec.slide[0], v: feed}, {len: spec.slide[0], v: spec.slide[1]}]
+      else
+        [{len, v: feed}]
+      p = plan legs, accel, {hit: spec.hit}
+    p.pos = (t) -> if len > 0 then (e = p.at(t) / len; [e, e]) else [0, 0]
+    p
 
   step: (step, u) ->
     f = @from
     switch step[0]
       when 'move'
-        e = smooth u
-        @machine.X = lerp f.X, @to.X, e
-        @machine.Y = lerp f.Y, @to.Y, e
-        @machine.Z = lerp f.Z, @to.Z, e
+        [exy, ez] = @plan.pos u * @plan.length
+        @machine.X = lerp f.X, @to.X, exy
+        @machine.Y = lerp f.Y, @to.Y, exy
+        @machine.Z = lerp f.Z, @to.Z, ez
+        @sfx 'knock', 0.4 * step[2].F / 65 if u >= 1 and step[2]?.hit   # a homing pass stopped dead on its switch
+                                                # (~12 dB over the move, the desk's mic; the slow pass softer)
       when 'line'
         pts = step[1]
-        d = u * @lineDist[@lineDist.length - 1]
+        d = @plan.at u * @plan.length
         i = 1
         i += 1 while i < pts.length - 1 and @lineDist[i] < d
         a = pts[i - 1]
@@ -187,8 +363,29 @@ module.exports =
         @machine.X = lerp(a[0], b[0], w) - sh.X
         @machine.Y = lerp(a[1], b[1], w) - sh.Y
         @machine.Z = @zFor 0
-      when 'drop' then @drop step[1] if u >= 1 and @carried
-      when 'pick' then @pick step[1] if u >= 1 and not @carried
+      when 'k'                                  # K: one speed, no ramp (K_LOCK's ACCEL 0); past its stop the motor
+        run = u * K_LOCK                        # turns on (slips), its note goes on
+        @k = if @kTo > @kFrom then Math.min(@kTo, @kFrom + run) else Math.max(@kTo, @kFrom - run)
+        @kDrive = u < 1
+        a = kLift @kWas
+        b = kLift @k
+        @sfx 'click', 0.6 if a < 0.5 <= b       # its switch: pressed (and a softer let go)
+        @sfx 'click', 0.3 if b < 0.5 <= a
+        @kWas = @k
+        @beeps K_BEEPS[if step[1] is K_LOCK then 'lock' else 'open'] if u >= 1
+      when 'drop'
+        if u >= 1 and @carried
+          @drop step[1], step[2] or 0
+          @sfx 'clack'                          # CLACK: the tool goes into its holder
+      when 'pick'
+        if u >= 1 and not @carried
+          @pick step[1]
+          @sfx 'snap'                           # the head's magnets seat the plate
+      when 'tune'                               # a tune played as moves (sounds.coffee)
+        @credit = CREDITS[step[1]] if u < 1
+        @tuneBase ?= {X: @machine.X, Y: @machine.Y, Z: @machine.Z}
+        @tuneAt step[1], u, @tuneBase
+        @tuneBase = null if u >= 1
       when 'focus' then @focusSlot = step[1]
       when 'aim'                                # the crosshair turns to another cross, from where it is
         if step[2] then @aimFrom = null
@@ -198,9 +395,17 @@ module.exports =
         @aim = step[1]
       when 'clear'
         if u >= 1
+          @sucked = false                       # a new sheet: not flattened yet
           @lineClear()
           @ledArt?.fill 0
     return
 
-  tweened: (step) ->
+  tweened: (step, u) ->
     @airMode = step[3] if step[0] is 'air' and step[3]
+    @sucked = true if step[0] is 'vac' and step[1] is 1 and u >= 1    # flat from now on, held or not
+    return unless u >= 1 and @live             # a tween's end, played: what it sounds like
+    switch step[0]
+      when 'a5' then @sfx (if step[1] is 0 then 'snap' else 'tick')
+      when 'lid' then @sfx 'thud', 0.7
+      when 'cell' then @sfx 'tick' if step[1] > 0
+      when 'paper' then @sfx 'swish' if step[1] is 0

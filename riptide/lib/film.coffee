@@ -58,9 +58,28 @@ class Film
     @reset()
     null
 
-  seek: (t) ->                                  # the film at time t, replayed in 1/20 s steps
+  starts: ->                                    # when each shot starts (s), once through
     @reset()
-    @run i / 20 for i in [0...Math.floor(t * 20)]
+    t = 0
+    out = []
+    for shot, si in @shots
+      out.push t
+      for step, j in shot.steps
+        @shot = si
+        @stepAt = j
+        @begin t
+        t += Math.max(0, @stepLen)
+        @act step, 1
+    @reset()
+    out
+
+  seek: (t) ->                                  # the film at time t, replayed in 1/20 s steps (on from where it
+    i = 0                                       # is, if that is before t)
+    if t >= @t and @t > 0
+      i = Math.floor(@t * 20) + 1
+    else
+      @reset()
+    @run i / 20 for i in [i...Math.floor(t * 20)]
     @run t
 
   begin: (now) ->                               # the current step starts

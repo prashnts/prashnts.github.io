@@ -51,6 +51,11 @@ module.exports =
       L.col[o + j * 3 + 2] = @ink[2]
     L.n += 1
 
+  dot: (p) ->                                   # a round dot of ink: short quads turned 30 deg apart
+    for a in [0...6].map((i) -> i * Math.PI / 6)
+      @segment p, [p[0] + 0.05 * Math.cos(a), p[1] + 0.05 * Math.sin(a)]
+    return
+
   trace: ->                                     # the pen's line on the paper
     down = @penIsDown()
     unless down
@@ -60,6 +65,7 @@ module.exports =
     k = @ledOf()
     @ledArt?.set @ink, k * 3 if k >= 0
     last = @line.pts[@line.pts.length - 1]
+    @dot p unless last                          # where the pen comes down it leaves a dot (a touch leaves only that)
     return if last and (p[0] - last[0]) ** 2 + (p[1] - last[1]) ** 2 < 0.25
     @segment last, p if last
     @line.pts.push p

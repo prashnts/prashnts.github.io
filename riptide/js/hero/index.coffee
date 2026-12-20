@@ -21,6 +21,7 @@ load = (el) ->
   {Hero} = require 'machine'                    # in here: a module that fails gives the poster too
   {Orbit} = require 'orbit'
   {Player} = require 'player'
+  {Scrubber, control} = require 'scrubber'
   q = new URLSearchParams location.search
   return poster el, 'unsupported' unless window.DecompressionStream and window.WebGL2RenderingContext
   base = if q.get('model') then "/etc/limn-hero/#{q.get 'model'}" else el.dataset.model
@@ -35,17 +36,81 @@ load = (el) ->
   hero = new Hero el, meta, new Int16Array(buf), opts
   el.dataset.built = Math.round(performance.now() - t)
   window.limnHero = hero
+  toolMode = (q.has('fixed') or q.has('still') or navigator.webdriver) and not q.has('play')
+  document.body.classList.add 'hero-tool' if hero.probing or toolMode   # the tools see the machine only
   if hero.probing
+    hero.shown true
     el.dataset.ready ?= 0
     return
-  if (q.has('fixed') or q.has('still') or navigator.webdriver) and not q.has('play')
+  if toolMode
     hero.seek (parseFloat(q.get 'still') or 0), true
     hero.draw()
+    hero.shown true
     el.dataset.ready = 1
     return
-  hero.orbit = new Orbit hero.canvas, {yaw: 50, pitch: [-12, 32]}   # the data has what the film sees from there
+  hero.orbit = new Orbit hero.canvas, {free: true}   # the page's model has every side (limn242a, not culled)
   hero.player = new Player el, hero, {autoplay: el.dataset.autoplay isnt 'false'}
   hero.orbit.onMove = -> hero.player.poke()
+  # the sound: off until asked (browsers start sound only from a click or a drag); 0 is off; ♪ toggles
+  last = 0.6
+  volume = (v) ->
+    if v > 0
+      last = v
+      hero.soundOn new AudioContext() unless hero.snd
+      hero.setVolume v
+    else if hero.snd
+      hero.soundOff()
+  vol = control el,
+    side: 'left', at: 10 + 38 * hero.player.buttons, min: 0, max: 1, value: 0, label: 'sound', icon: '♪'
+    set: volume
+    onIcon: ->
+      v = if hero.snd then 0 else last
+      vol.value v
+      volume v
+  scrub = new Scrubber el,
+    length: hero.filmLength()
+    marks: hero.film.starts()
+    labels: (s.label for s in hero.film.shots)
+    pace: hero.pace
+    left: 10 + 38 * hero.player.buttons + 92
+    now: -> hero.clock
+    hold: (held) -> hero.hold = held
+    rate: {value: 1, min: 0.25, max: 1, set: (r) -> hero.rate = r}
+    seek: (t) ->
+      hero.seek t
+      hero.player.poke()                        # stopped: the frame drawn all the same
+  # a tune's credit, while it plays: in the page's .hero-credit if it has one (under its logo), else top left
+  credit = el.querySelector('.hero-credit') or el.appendChild document.createElement('div')
+  credit.setAttribute 'aria-live', 'polite'
+  credit.style.cssText = (if credit.classList.contains('hero-credit') then 'display: inline-block; margin-top: 10px; '
+  else 'position: absolute; left: 14px; top: 12px; z-index: 1; ') + 'font: 11px/1.5 monospace; ' +
+    'color: #333; background: rgba(255,255,255,0.8); border: 1px solid rgba(0,0,0,0.2); border-radius: 10px; ' +
+    'padding: 3px 9px; opacity: 0; transition: opacity 0.6s; pointer-events: none'
+  hero.onTick = ->
+    scrub.update()
+    if hero.credit                              # 'name' or [name, second line, link]
+      c = [].concat hero.credit
+      if credit.dataset.for isnt c[0]
+        credit.dataset.for = c[0]
+        credit.textContent = ''
+        line = document.createElement(if c[2] then 'a' else 'span')
+        line.textContent = '♪ ' + c[0]
+        if c[2]
+          line.href = c[2]
+          line.target = '_blank'
+          line.rel = 'noopener'
+          line.style.cssText = 'color: inherit'
+        credit.appendChild line
+        if c[1]
+          sub = document.createElement 'div'
+          sub.textContent = c[1]
+          sub.style.cssText = 'opacity: 0.75; padding-left: 1.4em'
+          credit.appendChild sub
+      credit.style.opacity = 0.85
+      credit.style.pointerEvents = 'auto'
+    else
+      credit.style.opacity = 0
+      credit.style.pointerEvents = 'none'
 
 for el in document.querySelectorAll '.limn-hero'
   do (el) ->

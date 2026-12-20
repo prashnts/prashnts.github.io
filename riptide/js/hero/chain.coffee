@@ -6,57 +6,77 @@
 {catmull, frames, sweep, tube} = require 'shapes'
 {EXTRA_ID, RIBBON, RIBBON_RED, CAT6, USBC} = require 'paint'
 
+MAX_JOINT = 72 * Math.PI / 180                  # a link turns at most this on the next (the rest pose's most: 68)
+
+solve3 = (A, b) ->                              # A x = b for 3 x 3 (Cramer); null if singular
+  det = (M) -> M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) +
+    M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0])
+  d = det A
+  return null if Math.abs(d) < 1e-9
+  for c in [0..2]
+    M = (row.slice() for row in A)
+    M[r][c] = b[r] for r in [0..2]
+    det(M) / d
+
 module.exports =
-  # the chain's pins for a carriage shifted by `shift`: a curve that leaves the carriage and arrives at the anchor
-  # the way the links do at rest, its bulge (k) found so that n chords of one pitch end at the anchor
+  # the chain's pins for a carriage shifted by `shift`: a stiff chain. Its links one pitch each, the first leaving the
+  # carriage and the last arriving at the anchor as they do at rest (clamped), and of all the shapes that do, the one
+  # that bends least (sum of its joints' angles squared, each joint at most MAX_JOINT). Found from the rest pose, the
+  # carriage moved there in steps: the same shape, played or seeked
   chainShape: (shift) ->
     key = "#{shift[0].toFixed(2)} #{shift[1].toFixed(2)}"
     return @chainLast[1] if @chainLast?[0] is key
     {P, n, pitch, t0, tn} = @chain
-    q0 = [P[0][0] + shift[0], P[0][1] + shift[1]]
+    m = n - 1                                   # joints between links
+    a0 = Math.atan2 t0[1], t0[0]
+    an = Math.atan2 tn[1], tn[0]
+    wrap = (a) -> Math.atan2 Math.sin(a), Math.cos(a)
+    @chainRest ?= do ->                         # the rest pose's joint angles
+      dirs = (Math.atan2(P[i + 1][1] - P[i][1], P[i + 1][0] - P[i][0]) for i in [0...n])
+      dirs[0] = a0
+      (wrap(dirs[i] - dirs[i - 1]) for i in [1...n])
+    th = @chainRest.slice()
     qn = [P[n][0], P[n][1]]
-    curve = (k, u) ->                           # Hermite: q0 along t0, qn along tn
-      u2 = u * u
-      u3 = u2 * u
-      a = 2 * u3 - 3 * u2 + 1
-      b = u3 - 2 * u2 + u
-      c = -2 * u3 + 3 * u2
-      d = u3 - u2
-      [a * q0[0] + b * k * t0[0] + c * qn[0] + d * k * tn[0], a * q0[1] + b * k * t0[1] + c * qn[1] + d * k * tn[1]]
-    S = 160
-    sample = (k) ->                             # the curve as S segments, with the length up to each point
-      pts = [curve(k, 0)]
-      acc = [0]
-      for j in [1..S]
-        c = curve k, j / S
-        acc.push acc[j - 1] + Math.hypot(c[0] - pts[j - 1][0], c[1] - pts[j - 1][1])
-        pts.push c
-      {pts, acc}
-    L = n * pitch                               # the bulge whose curve is as long as the chain (smooth in the inputs)
-    lo = 0
-    hi = 3 * L
-    for it in [0...30]
-      mid = (lo + hi) / 2
-      if sample(mid).acc[S] < L then lo = mid else hi = mid
-    {pts: c, acc} = sample (lo + hi) / 2
-    at = (len) ->                               # the point that far along the curve
-      j = 0
-      j += 1 while j < S - 1 and acc[j + 1] < len
-      w = (len - acc[j]) / ((acc[j + 1] - acc[j]) or 1)
-      [c[j][0] + (c[j + 1][0] - c[j][0]) * w, c[j][1] + (c[j + 1][1] - c[j][1]) * w]
-    pts = (at(i * acc[S] / n) for i in [0..n])
-    toward = (a, b) ->                          # a point one pitch from a, towards b
-      d = Math.hypot(b[0] - a[0], b[1] - a[1]) or 1
-      [a[0] + (b[0] - a[0]) / d * pitch, a[1] + (b[1] - a[1]) / d * pitch]
-    for pass in [0...4]                         # links exactly one pitch, both ends held
-      pts[n] = qn
-      for i in [n - 1..1] by -1
-        pts[i] = toward pts[i + 1], pts[i]
-      pts[0] = q0
-      for i in [1...n]
-        pts[i] = toward pts[i - 1], pts[i]
-    pts[n] = qn
-    @chainLast = [key, pts]
+    shape = (q0) ->                             # pins and each link's direction for the joints th
+      phi = [a0]
+      phi.push phi[i - 1] + th[i - 1] for i in [1...n]
+      pts = [q0]
+      for i in [0...n]
+        pts.push [pts[i][0] + pitch * Math.cos(phi[i]), pts[i][1] + pitch * Math.sin(phi[i])]
+      {pts, phi}
+    STEPS = 8
+    for s in [1..STEPS]
+      q0 = [P[0][0] + shift[0] * s / STEPS, P[0][1] + shift[1] * s / STEPS]
+      for it in [0...6]
+        {pts, phi} = shape q0
+        g = [pts[n][0] - qn[0], pts[n][1] - qn[1], wrap(phi[n - 1] - an)]
+        # J: how the end's x, y and the last link's direction move with each joint
+        J = [[], [], []]
+        sx = sy = 0
+        for i in [n - 1..1] by -1
+          sx -= pitch * Math.sin phi[i]
+          sy += pitch * Math.cos phi[i]
+          J[0][i - 1] = sx
+          J[1][i - 1] = sy
+          J[2][i - 1] = 1
+        # the least bending th' with J th' = J th - g (the constraints, linearised here)
+        b = for r in [0..2]
+          v = -g[r]
+          v += J[r][j] * th[j] for j in [0...m]
+          v
+        A = for r in [0..2]
+          for c in [0..2]
+            v = 0
+            v += J[r][j] * J[c][j] for j in [0...m]
+            v
+        y = solve3 A, b
+        continue unless y
+        for j in [0...m]
+          want = J[0][j] * y[0] + J[1][j] * y[1] + J[2][j] * y[2]
+          th[j] = Math.max(-MAX_JOINT, Math.min(MAX_JOINT, th[j] + 0.8 * (want - th[j])))
+    {pts} = shape [P[0][0] + shift[0], P[0][1] + shift[1]]
+    pts[n] = qn                                 # held at the anchor (what the joints' limit left over is hidden
+    @chainLast = [key, pts]                     # in the last link)
     pts
 
   # the drag chain's cables: the 10-way ribbon (26 AWG, on edge), two CAT6 (silicone, Ø2.5) and a USB-C (Ø3.8), along

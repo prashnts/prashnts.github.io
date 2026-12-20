@@ -8,8 +8,14 @@
 {Film} = require 'film'
 {GREEN, STEEL, KEEP, NOT_PLASTIC, PAINT, FILLS, INKS, GHOST, CELL, EXTRA_ID, PAPER_T} = require 'paint'
 
-PACE = 0.65                                     # film seconds per real second: calm, not a time-lapse
-QUALITY = [{dpr: 2, ss: 0}, {dpr: 2, ss: 1}, {dpr: 1, ss: 1}, {dpr: 0.75, ss: 1}]   # ss 0: 2 unless high-DPI
+SWITCH_LIFT = 22 * Math.PI / 180                # K's switch lever, up on the rack (its proven climb, 12-12)
+PACE = 0.65                                     # film seconds per real second for the steps timed by hand (camera,
+                                                # key, vacuum: calm); moves and tunes run in real time (their lengths
+                                                # are real seconds * pace)
+# the player's levels, best first (ss 0: 2 unless high-DPI); it starts at START and goes up (a phone's 3x screen,
+# sharp) or down by how fast frames come
+QUALITY = [{dpr: 3, ss: 0}, {dpr: 2, ss: 0}, {dpr: 2, ss: 1}, {dpr: 1.5, ss: 1}, {dpr: 1, ss: 1}, {dpr: 0.75, ss: 1}]
+START = 1
 
 class Hero
   constructor: (@el, @meta, stream, opts = {}) ->
@@ -17,7 +23,7 @@ class Hero
     @marks = opts.marks or []
     @see = opts.see
     @canvas = document.createElement 'canvas'
-    @canvas.style.cssText = 'width: 100%; height: 100%; display: block'
+    @canvas.style.cssText = 'width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 0.35s'
     @el.appendChild @canvas
     @gl = @canvas.getContext 'webgl2', {antialias: false, alpha: true, premultipliedAlpha: false}
     throw new Error 'no WebGL2' unless @gl
@@ -36,14 +42,17 @@ class Hero
     @ghost = 0
     @highlight = -1
     @cam = {at: centre(@world), yaw: 112, pitch: 44, zoom: @size * 0.4}
-    @level = 0
+    @level = START
     @clock = 0
+    @pace = PACE
+    @rate = 1                                   # the visitor's speed: 1 real time (moves as limn makes them), 0.5 half
     @resize()
     window.addEventListener 'resize', => @resize()
     @film = new Film this, @shots(), @filmOpts()
 
   # -- the player's side (lib/player) ----------------------------------------------------------------------------------
   levels: QUALITY.length
+  level: START
 
   quality: (level) ->
     @level = level
@@ -52,15 +61,32 @@ class Hero
   tick: (dt) ->                                 # dt real seconds: the film on, a visitor's turn, a frame
     if @paused
       @cam = Object.assign {}, @camBase
+    else if @hold                               # held on a frame (the scrubber dragged): the film waits, silent
+      @tuneSound = null
+      @cam = Object.assign {}, @film.cam
     else
-      @clock += dt * PACE
+      @clock += dt * PACE * @rate
+      @snd?.at = @snd.ctx.currentTime + 0.03   # the sounds a little ahead: scheduled, they don't stutter
+      @live = true                              # one-shot sounds only from the film playing (not seeks)
       @cam = @film.run @clock
+      @live = false
+    @hear (if @paused then 0 else dt)
     @orbit?.apply @cam, dt
     @draw()
+    @onTick?()
+    @shown()
     @el.dataset.ready ?= 1
+
+  shown: (now = false) ->                       # the first frame drawn: the canvas fades in over the page's baked
+    return if @isShown                          # first frame, which then goes (it would show through the canvas)
+    @isShown = true
+    @canvas.style.transition = 'none' if now
+    @canvas.style.opacity = 1
+    setTimeout (=> @el.style.backgroundImage = 'none'), (if now then 0 else 400)
 
   seek: (t, pause = false) ->                   # the film at time t (s)
     @film.seek t
+    @heard = null                               # a jump, not a move: no sound from it
     @cam = @film.cam
     @paused = pause
     @camBase = Object.assign {}, @cam
@@ -103,8 +129,11 @@ class Hero
 
   scene: (toon, T) ->
     ghosting = @ghost > 0.01 and not @probing
+    wave = if @probing or @sucked then null else @waveBuild(1 - (@vac or 0))   # the sheet till the vacuum takes it
     for g in @groups when not ((ghosting or @hideGhost) and g.name is 'ghost') and not g.name.startsWith('see:')
+      continue if wave and g.name is 'paper'
       toon.draw g.draw, T[g.name] or IDENT
+    toon.draw wave, T.paper if wave
     toon.draw @ffcBuild(), T.Y if @ffc
     toon.draw cb if (cb = @cablesBuild())
     toon.draw @hatDraw if @hatDraw
@@ -159,6 +188,7 @@ class Hero
       when /^Chain link/.test label then (if @meta.joints?.chain then 'chain:' + p.n else null)
       when /^Stage X/.test label then 'X'
       when /^Stage Y/.test label then 'Y'
+      when /^Stage Z/.test(label) and /micro-limit-sw-inline v3/.test(p.p) and /^nub/.test(p.n) then 'kswitch'
       when /^Stage Z/.test label then (if GHOST.test(p.n) then 'ghost' else 'Z')
       when /^Key/.test label then 'key'
       when /^K rack/.test label then 'rack'
@@ -358,8 +388,13 @@ class Hero
     T = {frame: IDENT, X: M4.translate(o.X), Y: M4.translate(o.Y), Z: M4.translate(o.Z), hat: IDENT}
     T.ghost = T.Z
     T.rack = M4.translate add(o.Z, scale(@rackDir, @k))
+    # K's switch: its lever (the nub) tips up about its top end where the rack holds it (story's kLift)
+    b = @boxes.kswitch
+    T.kswitch = if b then M4.mul(T.Z, M4.about([b[1][0], (b[0][1] + b[1][1]) / 2, b[1][2]], [0, 1, 0],
+      SWITCH_LIFT * @kLift(@k))) else T.Z
     T.key = if @keyAt then M4.mul(T.Z, M4.about(@keyAt, @keyDir, (@keySign or 1) * @k / 4.8)) else T.Z
-    turns = (@machine.Z - @pose.Z) / 0.5 * 2 * Math.PI       # M3 lead screw, 0.5 mm a turn
+    turns = (@machine.Z + (@zMesh or 0) - @pose.Z) / 0.5 * 2 * Math.PI   # M3 lead screw, 0.5 mm a turn (the bed
+                                                # mesh's part too)
     T.screw = if @screwAt then M4.mul(T.Y, M4.about(@screwAt, [0, 0, 1], turns)) else T.Y
     push = Math.min(25, Math.max(0, (@machine.X - @pose.X) - (@nfcGap ? Infinity)))
     T.nfc = M4.translate scale(@nfcDir, push)
@@ -425,10 +460,10 @@ class Hero
       d = sub add(t.tip, t.rel), @meta.tip
       @tipOff = {X: dot(d, @axes.X), Y: dot(d, @axes.Y)}
 
-  drop: (k) ->
+  drop: (k, home = 0) ->                        # home: mm the holder's magnets pull it on, into its seat
     t = @carried
     return unless t
-    t.at = add @offsets().Z, t.rel             # where it is now (a frame may not have drawn it there yet)
+    t.at = add add(@offsets().Z, t.rel), scale(@axes.X, home)   # where it is now (a frame may not have drawn it)
     t.carried = false
     @slot[k] = t
     @carried = null
@@ -507,7 +542,7 @@ Object.defineProperties Hero::,                 # where the film is (tools read 
   shot: get: -> @film.shot
   stepAt: get: -> @film.stepAt
 
-for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink']
+for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink', 'sounds']
   Object.assign Hero::, require(name)
 
 module.exports = {Hero}

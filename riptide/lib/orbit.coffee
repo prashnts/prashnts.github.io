@@ -2,12 +2,14 @@
 # eases back a while after letting go. Sideways on a phone; up/down there still scrolls the page.
 #
 #   orbit = new Orbit canvas, {yaw: 50, pitch: [-12, 32]}; every frame: orbit.apply cam, dt
+#   {free: true}: all the way round, and over or under as far as the camera goes (the model must have every side)
 
 class Orbit
   constructor: (@el, opts = {}) ->
-    @maxYaw = opts.yaw ? 50
-    @pitchRange = opts.pitch or [-12, 32]
-    @rest = opts.rest ? 3                       # s after letting go before it eases back
+    @free = opts.free or false
+    @maxYaw = if @free then Infinity else opts.yaw ? 50
+    @pitchRange = if @free then [-90, 90] else opts.pitch or [-12, 32]
+    @rest = opts.rest ? (if @free then 6 else 3)   # s after letting go before it eases back
     @yaw = @pitch = 0
     @held = false
     @idle = 0
@@ -17,7 +19,7 @@ class Orbit
       @held = true
       @x = e.clientX
       @y = e.clientY
-      @el.setPointerCapture e.pointerId
+      @el.setPointerCapture e.pointerId unless e.pointerType is 'touch'   # a finger: the browser may still scroll
       @el.style.cursor = 'grabbing'
     @el.addEventListener 'pointermove', (e) =>
       return unless @held
@@ -40,6 +42,7 @@ class Orbit
     unless @held
       @idle += dt
       if @idle > @rest
+        @yaw = ((@yaw + 180) % 360 + 360) % 360 - 180   # back the short way round
         k = Math.exp(-dt / 1.1)
         @yaw *= k
         @pitch *= k

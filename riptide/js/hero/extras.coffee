@@ -2,7 +2,7 @@
 # the sheet of paper, the power box's LED and switch, the head's flat cable. Methods of Hero.
 
 {sub, length, unit, centre} = require 'vec'
-{Mesh} = require 'glmesh'
+{Mesh, Dyn} = require 'glmesh'
 {lathe, prism, boxMesh} = require 'shapes'
 {socketHead, gt2Pulley, bearing} = require 'hardware'
 {partBox} = require 'cadstream'
@@ -39,6 +39,59 @@ module.exports =
     boxMesh m, [c[0] - 105, c[1] - 74, z - 0.01], [c[0] + 105, c[1] + 74, z + PAPER_T], PAPER, id, 2.2
     @paperAt = [c[0], c[1], z]
     @paperId = id
+    @paperWave = {lo: [c[0] - 105, c[1] - 74, z - 0.01], hi: [c[0] + 105, c[1] + 74, z + PAPER_T], id, dyn: null, key: null}
+
+  # the sheet before the vacuum takes it: off a pack, a little curled at its ends and wavy; w 0..1 (1: as laid
+  # down, 0: flat). Rebuilt while it changes; flat, the box above is drawn instead
+  waveBuild: (w) ->
+    W = @paperWave
+    return null unless W and w > 0.002
+    key = Math.round w * 400
+    return W.dyn if W.key is key and W.dyn
+    W.key = key
+    W.dyn ?= new Dyn @gl
+    [x0, y0, z0] = W.lo
+    [x1, y1, z1] = W.hi
+    nx = 28
+    ny = 20
+    h = (u, v) ->                               # mm over the bed, u v in -1..1 (u along the sheet's long side)
+      w * (6 * u ** 4 + 2.5 * v ** 4 + 1.4 * (1 + Math.sin(2.6 * u + 0.7) * Math.cos(2.1 * v - 0.4)) +
+        0.8 * (1 + Math.sin(5.3 * u - 1.1 + 1.7 * v)))
+    P = (i, j, top) ->
+      u = 2 * i / nx - 1
+      v = 2 * j / ny - 1
+      [x0 + (x1 - x0) * i / nx, y0 + (y1 - y0) * j / ny, (if top then z1 else z0) + h(u, v)]
+    N = (i, j) ->
+      e = 0.02
+      u = 2 * i / nx - 1
+      v = 2 * j / ny - 1
+      dx = (h(u + e, v) - h(u - e, v)) / (2 * e) * 2 / (x1 - x0)
+      dy = (h(u, v + e) - h(u, v - e)) / (2 * e) * 2 / (y1 - y0)
+      unit [-dx, -dy, 1]
+    m = new Mesh
+    for i in [0...nx]
+      for j in [0...ny]
+        a = P(i, j, true)
+        b = P(i + 1, j, true)
+        c = P(i + 1, j + 1, true)
+        d = P(i, j + 1, true)
+        na = N(i, j)
+        nb = N(i + 1, j)
+        nc = N(i + 1, j + 1)
+        nd = N(i, j + 1)
+        m.tri a, b, c, na, nb, nc, PAPER, W.id, 2.2, 0
+        m.tri a, c, d, na, nc, nd, PAPER, W.id, 2.2, 0
+    for [i0, j0, i1, j1, n] in [[0, 0, nx, 0, [0, -1, 0]], [nx, 0, nx, ny, [1, 0, 0]], [nx, ny, 0, ny, [0, 1, 0]],
+                                [0, ny, 0, 0, [-1, 0, 0]]]
+      steps = Math.max(Math.abs(i1 - i0), Math.abs(j1 - j0))
+      for s in [0...steps]                      # its thin edges, all round
+        ia = i0 + (i1 - i0) * s / steps
+        ja = j0 + (j1 - j0) * s / steps
+        ib = i0 + (i1 - i0) * (s + 1) / steps
+        jb = j0 + (j1 - j0) * (s + 1) / steps
+        m.tri P(ia, ja, false), P(ib, jb, false), P(ib, jb, true), n, n, n, PAPER, W.id, 2.2, 0
+        m.tri P(ia, ja, false), P(ib, jb, true), P(ia, ja, true), n, n, n, PAPER, W.id, 2.2, 0
+    W.dyn.set m
 
   powerBuild: (meshes) ->                       # the power box's LED and rocker switch (holes only in the CAD)
     box = (p for p in @meta.parts when p.n is 'Limn-MCU-Power-Box')[0]
