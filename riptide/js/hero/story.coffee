@@ -349,6 +349,7 @@ module.exports =
     @air = @vac = @lid = @lamp = @scan = @lock = @cell = 0
     @cellSee = @gaugeSpot = @bumperSee = @press = @cellSolo = 0
     @found = @stripHits = @kshow = 0
+    @inLine = false
     @aim = 0
     @aimFrom = null
     @tuneSound = null
@@ -407,6 +408,7 @@ module.exports =
         for i in [1...pts.length]
           dist.push dist[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
         @lineDist = dist
+        @lineDone = 0                           # how far along it the ink is laid
         @plan = plan [{len: dist[dist.length - 1], v: step[2]}], ACCEL
         @plan.length * @pace
       else 0
@@ -476,6 +478,8 @@ module.exports =
         @machine.X = lerp(a[0], b[0], w) - sh.X
         @machine.Y = lerp(a[1], b[1], w) - sh.Y
         @machine.Z = @zFor 0
+        @inLine = u < 1 and not @carried?.knife # a pen: its ink laid along the path itself, however few the frames
+        @lineInk pts, @lineDist, d, step[3] unless @carried?.knife   # (the knife's point trails: traced)
       when 'k'                                  # K: one speed, no ramp (K_LOCK's ACCEL 0); past its stop the motor
         run = u * K_LOCK                        # turns on (slips), its note goes on
         @k = if @kTo > @kFrom then Math.min(@kTo, @kFrom + run) else Math.max(@kTo, @kFrom - run)

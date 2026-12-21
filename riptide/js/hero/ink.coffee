@@ -1,6 +1,6 @@
 # ink: the pen's line on the paper, in fixed buffers; new segments are written in place. Methods of Hero.
 
-{IDENT} = require 'vec'
+{IDENT, lerp} = require 'vec'
 {PAPER_T, CLAD_TOP} = require 'paint'
 
 LINE_CAP = 20000                                # segments kept on the paper
@@ -54,13 +54,33 @@ module.exports =
       L.col[o + j * 3 + 2] = @ink[2]
     L.n += 1
 
+  lineInk: (pts, dist, d, raw) ->               # a pen's line step: its ink along the path up to d mm, exactly (a
+    from = @lineDone or 0                       # short stroke can be over between two frames, a seek's replay too)
+    return if d <= from + 1e-6
+    sh = if raw then @tipOff else {X: 0, Y: 0}  # raw: the pen lands off by its own offset
+    W = (p) => @worldOf p[0] + sh.X, p[1] + sh.Y
+    at = (x) ->                                 # the point x mm along
+      i = 1
+      i += 1 while i < pts.length - 1 and dist[i] < x
+      w = (x - dist[i - 1]) / ((dist[i] - dist[i - 1]) or 1)
+      [lerp(pts[i - 1][0], pts[i][0], w), lerp(pts[i - 1][1], pts[i][1], w)]
+    a = at from
+    for k in [1...pts.length] when dist[k] > from and dist[k] < d   # through each corner on the way
+      @segment W(a), W(pts[k])
+      a = pts[k]
+    @segment W(a), W(at d)
+    @lineDone = d
+    @line.pts.push W(at d)                      # the tracer goes on from here
+    @line.pts.shift() if @line.pts.length > 64
+    return
+
   dot: (p) ->                                   # a round dot of ink: short quads turned 30 deg apart
     for a in [0...6].map((i) -> i * Math.PI / 6)
       @segment p, [p[0] + 0.05 * Math.cos(a), p[1] + 0.05 * Math.sin(a)]
     return
 
-  trace: ->                                     # the pen's line on the paper (a time-lapse lays its own)
-    return if @lapsing
+  trace: ->                                     # the pen's line on the paper (a time-lapse lays its own, a pen's
+    return if @lapsing or @inLine               # line step too)
     down = @penIsDown()
     unless down
       @line.pts.push null if @line.pts.length and @line.pts[@line.pts.length - 1]
