@@ -94,7 +94,10 @@ class Hero
     @isShown = true
     @canvas.style.transition = 'none' if now
     @canvas.style.opacity = 1
-    setTimeout (=> @el.style.backgroundImage = 'none'), (if now then 0 else 400)
+    setTimeout (=>
+      @el.style.backgroundImage = 'none'
+      @canvas.style.transition = 'none'         # from now the film sets it (fades between chapters)
+    ), (if now then 0 else 400)
 
   seek: (t, pause = false) ->                   # the film at time t (s)
     @film.seek t
@@ -140,6 +143,10 @@ class Hero
               r: [(w[1][0] - w[0][0]) * 0.62, (w[1][1] - w[0][1]) * 0.62]}
     toon.frame @cam, @size, ((tn) => @scene tn, T), ground
     @insetUpdate() unless @probing              # the aligned plot's screen, over the film
+    if @isShown                                 # between chapters: the film fades out to the page and back
+      o = Math.round(1000 * (1 - smooth(@fade or 0))) / 1000
+      @canvas.style.opacity = o if o isnt @shownOpacity
+      @shownOpacity = o
 
   scene: (toon, T) ->
     ghosting = @ghost > 0.01 and not @probing

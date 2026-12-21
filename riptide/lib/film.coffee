@@ -127,9 +127,9 @@ class Film
     @cam
 
   camOf: (shot, t) ->                           # the shot's camera at t: swinging from the last shot's, then its own
-    local = t - @shotT0
+    local = t - @shotT0                         # (shot.cut: straight to its own, as after a fade)
     want = @host.camFor shot.cam, local
-    from = @fromCam or want
+    from = (if shot.cut then null else @fromCam) or want
     k = easeOut(local / @swing)                 # angles swing a little past; place and size just ease
     s = smooth(local / @swing)
     at: [0, 1, 2].map (a) -> lerp from.at[a], want.at[a], s
