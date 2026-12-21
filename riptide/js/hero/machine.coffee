@@ -47,6 +47,7 @@ class Hero
     @setup()
     @hat() unless @probing
     @pcbInit opts.pcb                           # the first chapter's boards (camboard.json), if loaded
+    @mapInit opts.map                           # the aligned plot's map (mapplot.json), if loaded
     @s = @meshes = null                         # all on the GPU now: the stream and the CPU's triangles can go
     @ghost = 0
     @highlight = -1
@@ -136,10 +137,11 @@ class Hero
     ground = {at: [(w[0][0] + w[1][0]) / 2, (w[0][1] + w[1][1]) / 2, w[0][2]],
               r: [(w[1][0] - w[0][0]) * 0.62, (w[1][1] - w[0][1]) * 0.62]}
     toon.frame @cam, @size, ((tn) => @scene tn, T), ground
+    @insetUpdate() unless @probing              # the aligned plot's screen, over the film
 
   scene: (toon, T) ->
     ghosting = @ghost > 0.01 and not @probing
-    wave = if @probing or @sucked or @cladOn then null else @waveBuild(1 - Math.max(@vac or 0, @flat or 0))   # the
+    wave = if @probing or @sucked or @cladOn or @printOn then null else @waveBuild(1 - Math.max(@vac or 0, @flat or 0))   # the
                                                 # sheet till the vacuum takes it (before the vacuum, the frame
                                                 # presses it); with a clad taped in it, it hangs flat
     seeing = @seeing()
@@ -151,6 +153,7 @@ class Hero
       toon.draw g.draw, T[g.name] or IDENT
     toon.draw wave, T.paper if wave
     @pcbDraw toon, T unless @probing
+    @mapDraw toon, T unless @probing
     @cellDraw toon, T unless @probing
     unless @cellSolo > 0.5                      # (gone with the rest when the load cell is shown alone)
       toon.draw @ffcBuild(), T.Y if @ffc and (@kshow or 0) < 0.01
@@ -579,6 +582,8 @@ class Hero
       when look is 'clad' then return @pcbBox 'clad'
       when look is 'tip' then return @pcbBox 'tip'
       when look is 'strip' then return @stripBox()   # the XY strip's square A on the A5 frame
+      when look is 'map' then return @mapBox()       # the aligned plot's map on the sheet
+      when look is 'maptitle' then return @mapTitleBox()   # its title, written last
       when look is 'knife'                      # the knife's point on the clad, close
         t = @carried
         p = (if t?.knife then @bladeFollow() else null) or @tip() or @lensNow()
@@ -622,7 +627,7 @@ Object.defineProperties Hero::,                 # where the film is (tools read 
   shot: get: -> @film.shot
   stepAt: get: -> @film.stepAt
 
-for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink', 'sounds', 'pcb', 'cell', 'strip']
+for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink', 'sounds', 'pcb', 'cell', 'strip', 'mapplot']
   Object.assign Hero::, require(name)
 
 module.exports = {Hero}

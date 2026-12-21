@@ -82,7 +82,8 @@ K_HALF = K_LOCK / 2                             # a pick's lock 1 stops here, on
 TWEENS = ['mesh', 'ghost', 'vac', 'lid', 'a5', 'paper', 'air', 'lamp', 'scan', 'lock', 'cell',
           'lapse', 'etch', 'cut', 'parts', 'flyMain', 'flyHead', 'top21', 'mod', 'top242', 'coverSee', 'spot',  # (pcb)
           'kapton', 'klapse', 'peel', 'flat',
-          'cellSee', 'gaugeSpot', 'bumperSee', 'press', 'cellSolo', 'found', 'kshow']                                                             # (cell)
+          'cellSee', 'gaugeSpot', 'bumperSee', 'press', 'cellSolo', 'found', 'kshow',
+          'ui', 'uiBig', 'stitch', 'place', 'cursor', 'mlapse']                                     # (mapplot)
 EASES =
   frame: (u) ->                                 # the A5 frame set down on its top edge, then swung down: a snap
     if u < 0.45 then 0.5 * smooth(u / 0.45) else 0.5 + 0.5 * snapIn((u - 0.45) / 0.55)
@@ -123,6 +124,8 @@ module.exports =
     s45 = @seat[4]                              # the last slot: its pick is seen from the dock's end
     back = (s) -> {X: s.X - 48, Y: s.Y, Z: TRAVEL_Z}  # clear of the tool it just left
     rest = (sec) => ['wait', sec * @pace]       # limn's G4s and checks, in real seconds
+    # a time-lapse of limn's own steps (a tool change seen before, a plot): k of their real length, captioned
+    paced = (k, steps) -> [['pace', k]].concat((if s[0] is 'wait' then ['wait', s[1] * k] else s) for s in steps).concat [['pace', 1]]
     # a tool change as limn's macros make it (klipper/limn.cfg _DOCK_TOOL, _DOCK_PICK_*, _DOCK_RETURN_*; the
     # holders' X from the live dock_slots: the seat = pick_x, the switch 1.8 short of it, front_x 49.6 out)
     # the way to a holder's door: Z to travel_z, X back to front_x if past it, the move along the dock singing
@@ -159,7 +162,8 @@ module.exports =
     @crosses = [[14, 30], [104, 142]]
     # the second pen's offset, as limn measures it: it draws a cross of its own beside the first pen's, the camera
     # centres on each; the difference is where the new pen lands against the first
-    @aims = [{at: [14, 30]}, {at: [14, 38], raw: true}]
+    @aims = [{at: [14, 30]}, {at: [14, 38], raw: true},   # (the card's)
+             {at: [16, 146]}, {at: [16, 154], raw: true}]  # (the aligned plot's, in the sheet's margin past the map)
     F = {X: 54, Y: 94, r0: 28, r1: 11}           # the flower: a valley between two petals points down the card (+X)
     petals = flower F.X, F.Y, F.r0, F.r1, 5
     stemFrom = F.X + F.r0 - F.r1
@@ -242,6 +246,42 @@ module.exports =
     # tip under the carriage
     first = @firstCut?()
     knifeAt = if first then @knifePath(first) else null
+    # the aligned plot (mapplot.coffee): a sheet with a map printed on it; on a screen over the film, Scan: the tool
+    # camera takes the sheet picture by picture, the screen stitches them; the drawing goes over the scan; Plot: the
+    # teal Posca (43), then the black marker (42) draw it on the print, lined up; tool changes and plots time-lapsed
+    s43 = @seat[2]
+    mapCam = {look: 'map', yaw: 96, pitch: 56, fill: 0.9, clip: 75}   # from the front (the map reads from there)
+    scanCam = {look: 'map', yaw: 100, pitch: 52, fill: 0.62, clip: 75}
+    frontSheet = {look: /^Composant5|Vacuum bed body/, yaw: 96, pitch: 68, fill: 0.84}   # over the dock, its pens
+    aligned = if not @map then [] else [
+      {label: 'sheet', chapter: 'aligned plot', cam: frontSheet, steps: [
+        ['chapter', 'map'], ['print'], ['wait', 0.3], ['paper', 0, 1.8], ['vac', 1, 0.4], ['a5', 0, 2.0, 'frame'],
+        ['wait', 0.2]]}
+      {label: 'scan', cam: scanCam, steps: [['ui', 1, 0.4], ['cursor', 1, 0.5], ['click', 1], ['wait', 0.25]].concat(
+        paced(0.25, @mapScanSteps(camAt)), [['wait', 0.2]])}
+      {label: 'place', cam: scanCam, steps: [
+        ['stitch', 1, 0.7], ['wait', 0.3], ['uiBig', 1, 0.5], ['cursor', 2, 0.45], ['place', 1, 1.1], ['wait', 0.4],
+        ['cursor', 3, 0.45], ['click', 2], ['wait', 0.3], ['ui', 0, 0.4], ['uiBig', 0, 0.01], ['place', 0, 0.01],
+        ['cursor', 0, 0.01]]}
+      {label: 'pick', cam: dockCam, steps: [['focus', 2]].concat paced(1 / 3, pickAt(s43, 2))}
+      # the teal pen: first its cross in the margin (the reference for the next pen's XY), then its lines
+      {label: 'plot', cam: mapCam, steps: paced(1 / 3, homed).concat crossAt(@aims[2].at..., 3), @mapPlotSteps('43')}
+      {label: 'swap', cam: dockCam, steps: paced(1 / 3, returnAt(s43, 2).concat [['focus', 1]], pickAt(s42, 1))}
+      # the black pen's XY by the camera: its cross as sent beside the teal one, the camera over each, found; then its
+      # lines where they belong
+      {label: 'cross', cam: {look: 'lens', yaw: 96, pitch: 30, fill: 0.75, clip: 40}, steps: paced(1 / 3, homed).concat(
+        crossAt(@aims[3].at..., 3, true))}
+      {label: 'camera', cam: {look: 'field', yaw: 96, pitch: 26, fill: 0.8, clip: 40}, steps: [
+        ['move', camAt(@aims[2].at)], ['lamp', 1, 0.4], ['aim', 2, true], ['scan', 1, 0.9], ['lock', 1, 0.15],
+        ['wait', 0.5], ['lock', 0, 0.01], ['scan', 0, 0.25], ['aim', 3, true], ['move', camAt(@aims[3].at)],
+        ['scan', 1, 0.9], ['lock', 1, 0.15], ['wait', 0.7], ['lamp', 0, 0.4], ['lock', 0, 0.01], ['scan', 0, 0.01],
+        ['aim', 0, true]]}
+      {label: 'plot', cam: mapCam, steps: @mapPlotSteps('42')}
+      {label: 'write', cam: {look: 'maptitle', yaw: 96, pitch: 44, fill: 0.8, clip: 60}, steps: @mapTitleSteps(DRAW)}
+      {label: 'return', cam: dockCam, steps: paced(1 / 3, returnAt(s42, 1).concat [['move', @start]])}
+      {label: 'sheet out', cam: frontSheet, steps: [
+        ['a5', 1, 1.6], ['vac', 0, 0.8], ['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
+    ]
     board = if not @pcbGl then [] else [
       {label: 'before', chapter: 'camera board', cam: {look: /Head top v3 - Tray|Top Cover \(limn 2\.1\)|Limn-Z42-Motor-Base/, yaw: 206, pitch: 50, fill: 0.6}, steps: [
         ['wait', 0.4], ['rewind'], ['wait', 0.6]]}
@@ -317,7 +357,7 @@ module.exports =
       {label: 'sheet out', cam: sheetCam, steps: [
         ['a5', 1, 1.6], ['vac', 0, 0.8], ['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
     ]
-    card.concat board, cell
+    card.concat board, aligned, cell
 
   chapters: ->                                  # [{name, t}]: where each chapter starts
     starts = @film.starts()
@@ -350,6 +390,12 @@ module.exports =
     @cellSee = @gaugeSpot = @bumperSee = @press = @cellSolo = 0
     @found = @stripHits = @kshow = 0
     @inLine = false
+    @printOn = @ui = @uiBig = @stitch = @place = @cursor = @mlapse = @tiles = @clickN = 0   # (mapplot)
+    @clickT = -9
+    @mapPen = null
+    @mapAt = [0, 0]
+    @paceK = 1                                  # a time-lapse of limn's own steps (`pace`): their lengths times this
+    @paceSay = null
     @aim = 0
     @aimFrom = null
     @tuneSound = null
@@ -372,6 +418,7 @@ module.exports =
 
   after: ->
     @zMesh = (@mesh or 0) * meshAt(@machine.X, @machine.Y)
+    @caption = @paceSay if @paceSay and not @caption
     @caption = c if (c = @flexCaption())       # what LIT reads, and how much the bend is drawn bigger
     for a in ['X', 'Y']                         # the X and Y endstops (micro switches at 0): pressed, let go
       was = @atStop?[a] ? false
@@ -380,7 +427,9 @@ module.exports =
       (@atStop ?= {})[a] = now
     @trace()
 
-  stepBegin: (step) ->                          # a step of limn's own starts: its length, s
+  stepBegin: (step) -> (@stepLength(step) or 0) * (@paceK or 1)   # (paced: a time-lapse of them)
+
+  stepLength: (step) ->                         # a step of limn's own starts: its length, s
     @from = {X: @machine.X, Y: @machine.Y, Z: @machine.Z}
     switch step[0]
       when 'move'                               # where it goes; a pen move is in the sheet's coordinates
@@ -520,11 +569,24 @@ module.exports =
           l = @lensNow()
           @aimFrom = if @lamp > 0.01 then @crosshair(l, 0)[0..1] else null
         @aim = step[1]
+      when 'print' then @printOn = 1            # the sheet that comes in has a map printed on it (mapplot)
+      when 'tile' then @tiles = step[1]         # the camera's pictures so far
+      when 'click'                              # a button on the screen: 1 Scan, 2 Plot
+        @clickN = step[1]
+        @clickT = @filmT
+      when 'mpen'                               # the pen whose lines the time-lapse lays
+        @mapPen = step[1]
+        @mapAt = [0, 0]
+        @mlapse = 0
+      when 'pace'                               # limn's own steps faster from here (1: real time again)
+        @paceK = step[1]
+        @paceSay = if step[1] < 1 then "time-lapse ×#{Math.round 1 / step[1]}" else null
       when 'clear'
         if u >= 1
           @sucked = false                       # a new sheet: not flattened yet
           @flat = 0
-          @cladOn = 0                           # (the clad goes with its sheet)
+          @cladOn = 0                           # (the clad goes with its sheet, and so does a print)
+          @printOn = @tiles = 0
           @lineClear()
           @ledArt?.fill 0
     return
@@ -539,6 +601,10 @@ module.exports =
       @lapsing = u < 1
       @cutTo @klapse
       @caption = "time-lapse ×#{@cutRate}" if u < 1
+    if step[0] is 'mlapse' and @mapPen          # the map's lines (mapplot)
+      @lapsing = u < 1
+      @mapLapseTo @mlapse
+      @caption = "time-lapse ×#{@mapLapseRate()}" if u < 1
     @sucked = true if step[0] in ['vac', 'flat'] and step[1] is 1 and u >= 1    # flat from now on, held or not
     return unless u >= 1 and @live             # a tween's end, played: what it sounds like
     switch step[0]
