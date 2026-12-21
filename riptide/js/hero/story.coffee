@@ -82,7 +82,7 @@ K_HALF = K_LOCK / 2                             # a pick's lock 1 stops here, on
 TWEENS = ['mesh', 'ghost', 'vac', 'lid', 'a5', 'paper', 'air', 'lamp', 'scan', 'lock', 'cell',
           'lapse', 'etch', 'cut', 'parts', 'flyMain', 'flyHead', 'top21', 'mod', 'top242', 'coverSee', 'spot',  # (pcb)
           'kapton', 'klapse', 'peel', 'flat',
-          'cellSee', 'gaugeSpot', 'bumperSee', 'press', 'cellSolo']                                                             # (cell)
+          'cellSee', 'gaugeSpot', 'bumperSee', 'press', 'cellSolo', 'found']                                                             # (cell)
 EASES =
   frame: (u) ->                                 # the A5 frame set down on its top edge, then swung down: a snap
     if u < 0.45 then 0.5 * smooth(u / 0.45) else 0.5 + 0.5 * snapIn((u - 0.45) / 0.55)
@@ -112,7 +112,8 @@ module.exports =
   # -- the film: shots of moves --------------------------------------------------------------------------------------
   # A step: ['move', {X, Y, Z}] at limn's speeds and accelerations, in real time ({F: mm/s, sing: notes, slide:
   # [mm, mm/s] the last mm slower}; s instead: a move timed by hand, the probe's); `up`: Z only if higher; a move with `pen` (the tip's height over the paper, mm) is in the sheet's
-  # coordinates: X, Y where the carried pen's tip lands, Z from its length; ['line', [[x, y]...], mm/s] pen down
+  # coordinates: X, Y where the carried pen's tip lands, Z from its length (`top`: the tip's height over the A5
+  # frame's top, strip.coffee; spec.say: a caption while it runs); ['line', [[x, y]...], mm/s] pen down
   # along a path (sheet coordinates); ['k', mm] K to there at K_LOCK's speed (K_OPEN, K_LOCK); ['drop', slot], ['pick', slot], ['ghost', 0..1, s],
   # ['cell', 0..1, s] (the load cell feels the touch), ['lamp' | 'scan' | 'lock', 0..1, s] (the tool camera),
   # ['wait', s], ['clear'], ['focus', slot] (the 'slot' camera's slot). Film (lib/film) plays the waits and the tweens.
@@ -257,9 +258,11 @@ module.exports =
       # past the clad
       {label: 'kapton', cam: cladCam, steps: [['kapton', 1, 2.4], ['wait', 0.5]]}
       {label: 'pick', cam: dockCam, steps: [['focus', 3]].concat pickAt(s44, 3)}
-      # the knife: home, then the first window in real time, close (the blade turns at each corner), the rest as a
-      # time-lapse
-      {label: 'cut', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92}, steps: homed.concat(
+      # the knife: home; where it lands, by the XY strip on the A5 frame (strip.coffee); then the first window in
+      # real time, close (the blade turns at each corner), the rest as a time-lapse
+      {label: 'cut', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92}, steps: homed}
+      {label: 'strip', cam: {look: 'strip', yaw: 230, pitch: 30, fill: 0.8, clip: 20}, steps: @stripSteps(rest)}
+      {label: 'cut', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92}, steps: [['found', 0, 0.3], ['rim', 0]].concat(
         if knifeAt then [['move', {X: knifeAt[0][0], Y: knifeAt[0][1], pen: 3}]] else [])}
       {label: 'cut', cam: {look: 'knife', yaw: 230, pitch: 34, fill: 0.85, clip: 30}, steps: (if knifeAt then [
         ['blade', first[0], first[1]], ['move', {pen: 0}], ['line', knifeAt, 2], ['move', {pen: 1.2}]] else [])}
@@ -344,6 +347,7 @@ module.exports =
     @paper = @a5 = 1                            # the sheet above the bed, the frame lifted
     @air = @vac = @lid = @lamp = @scan = @lock = @cell = 0
     @cellSee = @gaugeSpot = @bumperSee = @press = @cellSolo = 0
+    @found = @stripHits = 0
     @aim = 0
     @aimFrom = null
     @tuneSound = null
@@ -379,11 +383,11 @@ module.exports =
     switch step[0]
       when 'move'                               # where it goes; a pen move is in the sheet's coordinates
         to = step[1]
-        sh = if to.pen? and not to.raw then @tipOff else {X: 0, Y: 0}
+        sh = if (to.pen? or to.top?) and not to.raw then @tipOff else {X: 0, Y: 0}
         @to =
           X: if to.X? then to.X - sh.X else @machine.X
           Y: if to.Y? then to.Y - sh.Y else @machine.Y
-          Z: if to.pen? then @zFor(to.pen) else (to.Z ? @machine.Z)
+          Z: if to.pen? then @zFor(to.pen) else if to.top? then @zTop(to.top) else (to.Z ? @machine.Z)
         @to.Z = Math.max @to.Z, @machine.Z if to.up
         @to.X = @machine.X if to.past and @machine.X <= @to.X   # only back to there if past it
         @plan = @movePlan @from, @to, step[2]
@@ -457,6 +461,7 @@ module.exports =
         @machine.Y = lerp f.Y, @to.Y, exy
         @machine.Z = lerp f.Z, @to.Z, ez
         @sfx 'knock', 0.4 * step[2].F / 65 if u >= 1 and step[2]?.hit   # a homing pass stopped dead on its switch
+        @caption = step[2].say if u < 1 and step[2]?.say
                                                 # (~12 dB over the move, the desk's mic; the slow pass softer)
       when 'line'
         pts = step[1]
@@ -494,6 +499,7 @@ module.exports =
         @tuneAt step[1], u, @tuneBase
         @tuneBase = null if u >= 1
       when 'focus' then @focusSlot = step[1]
+      when 'rim' then @stripHits = step[1]      # the XY strip: rims touched so far (0: none shown)
       when 'chapter' then @chapterState step[1]
       when 'rewind' then @rewind u
       when 'blade' then @bladeAim step[1], step[2] if u >= 1   # the knife's blade along its first side

@@ -153,8 +153,9 @@ module.exports =
 
   # -- the load cell: the head lights up where it feels the pen touch, rings spread from the tip -----------------------
   touchBuild: (marks) ->
-    return if @cell < 0.01 or not (p = @tip())
-    z = @paperZ + PAPER_T + 0.1
+    p = if @carried?.knife then @bladeFollow() else @tip()   # the knife: where its point is
+    return if @cell < 0.01 or not p
+    z = @ringZ p
     for k in [0, 0.5]
       f = ((@filmT or 0) * 1.6 + k) % 1
       r = 1.2 + 7 * f
@@ -170,7 +171,8 @@ module.exports =
 
   overlays: (toon) ->                           # light and air, on top: colour only, no outlines
     gl = @gl
-    @dyn ?= {air: new Dyn(gl), clear: new Dyn(gl), marks: new Dyn(gl), glow: new Dyn(gl), touch: new Dyn(gl)}
+    @dyn ?= {air: new Dyn(gl), clear: new Dyn(gl), marks: new Dyn(gl), glow: new Dyn(gl), touch: new Dyn(gl),
+             strip: new Dyn(gl)}
     toon.clear =>
       if @glowDraw                              # the HAT's LEDs add light round themselves
         toon.blend true
@@ -198,6 +200,12 @@ module.exports =
         toon.alpha @lamp
         toon.draw @dyn.marks.set(marks)
         toon.alpha 1
+      if (@stripHits or 0) > 0 or (@found or 0) > 0.01   # the XY strip: the rims touched, the middle found
+        toon.blend false
+        found = new Mesh
+        @stripBuild found
+        toon.alpha 1
+        toon.draw @dyn.strip.set(found)
       if @cell > 0.01
         toon.blend false
         touch = new Mesh

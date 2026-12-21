@@ -567,6 +567,7 @@ class Hero
         return [sub(@paperAt, [108, 76, 0]), add(@paperAt, [108, 76, 36])]
       when look is 'clad' then return @pcbBox 'clad'
       when look is 'tip' then return @pcbBox 'tip'
+      when look is 'strip' then return @stripBox()   # the XY strip's square A on the A5 frame
       when look is 'knife'                      # the knife's point on the clad, close
         t = @carried
         p = (if t?.knife then @bladeFollow() else null) or @tip() or @lensNow()
@@ -610,7 +611,7 @@ Object.defineProperties Hero::,                 # where the film is (tools read 
   shot: get: -> @film.shot
   stepAt: get: -> @film.stepAt
 
-for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink', 'sounds', 'pcb', 'cell']
+for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink', 'sounds', 'pcb', 'cell', 'strip']
   Object.assign Hero::, require(name)
 
 module.exports = {Hero}
