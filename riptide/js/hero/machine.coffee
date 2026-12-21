@@ -329,7 +329,8 @@ class Hero
     gl = @gl
     @findDock() unless @dock
     @markerPrep @meshes                         # tool 42: the black marker
-    @bladeFind @meshes.blade                    # where the knife's point is on its blade
+    @bladeFind @meshes.blade                    # where the knife's point is on its blade (the CAD's)
+    @meshes.blade = @bladeBuild @meshes.blade if @meshes.blade   # then a 45 deg blade there (the CAD's: a stand-in)
     @groups = ({name, draw: upload(gl, m)} for name, m of @meshes)
     @flexInit @meshes.cell unless @probing      # the load cell's mesh, kept to be bent
     J = @meta.joints or {}

@@ -26,6 +26,11 @@ CUT_LAPSE = 6                                   # film s for the knife's windows
 CUT_REAL = 34 * 60                              # s: run 15's camera board, all its windows (DIY PCB, 11-26)
 K_Z = [TOP + 0.03, TOP + 0.06]                  # the Kapton over the copper (25 um film + glue, drawn thicker)
 EXTRA_BLADE = 49090                             # the blade's part id (outlined on its own)
+# the knife's blade, made here (the CAD's is a stand-in): a 45 deg drag knife blade on the CAD's shank
+BLADE_R = 1.0                                   # mm: the shank, Ø2 (the CAD's)
+BLADE_WEDGE = 18 * Math.PI / 180                # half the angle between the two ground faces that make the edge
+BLADE_HEEL = 70 * Math.PI / 180                 # the short face behind the point, up to the shank's back
+BLADE_CONE = 0.8                                # mm: the back end's cone (it turns on the holder's pivot)
 
 # where the boards go (the carriage's frame at the model's pose): the main board as the user's CAD has it (fitted on
 # their ref's Q1131-4, Q1101 and Zero: 0.02 mm), the LED board in camera mount v4 (H1 = the lens axis), LEDs down
@@ -586,6 +591,69 @@ module.exports =
     px = xs.reduce(((a, b) -> a + b), 0) / xs.length - c[0]
     py = ys.reduce(((a, b) -> a + b), 0) / ys.length - c[1]
     @bladeCAD = {c, angle: Math.atan2(py, px), off: Math.hypot(px, py)}
+
+  bladeBuild: (m) ->                            # the blade in the CAD's place, colour and id: the edge rises at 45 deg
+    B = @bladeCAD                               # from the point (BLADE_OFF off the axis) across to the shank's far
+    return m unless m and m.count and B         # side, between two ground faces; a steep heel behind the point
+    P = m.view 'p'
+    z0 = Infinity
+    z1 = -Infinity
+    for i in [2...P.length] by 3
+      z0 = Math.min z0, P[i]
+      z1 = Math.max z1, P[i]
+    C = m.view 'c'
+    col = [C[0], C[1], C[2]]
+    id = m.view('k')[0]
+    bias = m.view('x')[0]
+    e = [-Math.cos(B.angle), -Math.sin(B.angle)]   # a: from the point across the axis (the way it cuts)
+    s = [-e[1], e[0]]                           # b: across the blade
+    W = (a, b, z) -> [B.c[0] + a * e[0] + b * s[0], B.c[1] + a * e[1] + b * s[1], z0 + z]
+    R = BLADE_R
+    o = BLADE_OFF
+    tw = Math.tan BLADE_WEDGE
+    th = Math.tan BLADE_HEEL
+    faces = [[1, 1 / tw, o], [1, -1 / tw, o], [-th, 0, -o * th]]   # z = p a + q b + r: the ground faces (their
+    N = 48                                      # crease, b = 0, is the edge: z = a + o), the heel; steel above all
+    rim = ([R * Math.cos(2 * Math.PI * i / N), R * Math.sin(2 * Math.PI * i / N)] for i in [0...N])
+    side = R * Math.cos(Math.PI / N)
+    onRim = (p, q) ->                           # an edge along one of the shank outline's sides
+      for i in [0...N]
+        t = 2 * Math.PI * (i + 0.5) / N
+        dp = Math.cos(t) * p[0] + Math.sin(t) * p[1] - side
+        dq = Math.cos(t) * q[0] + Math.sin(t) * q[1] - side
+        return true if Math.abs(dp) < 1e-6 and Math.abs(dq) < 1e-6
+      false
+    clip = (poly, h) ->                         # keep h[0] a + h[1] b + h[2] >= 0
+      out = []
+      for A, i in poly
+        Q = poly[(i + 1) % poly.length]
+        va = h[0] * A[0] + h[1] * A[1] + h[2]
+        vb = h[0] * Q[0] + h[1] * Q[1] + h[2]
+        out.push A if va >= 0
+        if (va >= 0) isnt (vb >= 0)
+          t = va / (va - vb)
+          out.push [A[0] + (Q[0] - A[0]) * t, A[1] + (Q[1] - A[1]) * t]
+      out
+    top = z1 - z0 - BLADE_CONE
+    out = new Mesh
+    radial = (p) -> unit [p[0] * e[0] + p[1] * s[0], p[0] * e[1] + p[1] * s[1], 0]
+    for F, i in faces                           # each face where it is the lowest, then the shank up from it
+      poly = rim
+      poly = clip(poly, [F[0] - G[0], F[1] - G[1], F[2] - G[2]]) for G, j in faces when j isnt i
+      continue if poly.length < 3
+      zf = (p) -> F[0] * p[0] + F[1] * p[1] + F[2]
+      n = unit [F[0] * e[0] + F[1] * s[0], F[0] * e[1] + F[1] * s[1], -1]
+      for k in [1...poly.length - 1]
+        [p, q, r] = [poly[0], poly[k], poly[k + 1]]
+        out.tri W(p..., zf(p)), W(q..., zf(q)), W(r..., zf(r)), n, n, n, col, id, bias
+      for p, k in poly
+        q = poly[(k + 1) % poly.length]
+        continue unless onRim p, q
+        [np, nq] = [radial(p), radial(q)]
+        out.tri W(p..., zf(p)), W(q..., zf(q)), W(q..., top), np, nq, nq, col, id, bias
+        out.tri W(p..., zf(p)), W(q..., top), W(p..., top), np, nq, np, col, id, bias
+    lathe out, W(0, 0, 0), [0, 0, 1], [[top, R], [top + BLADE_CONE, 0]], col, id, bias, N
+    out
 
   bladeMatrix: (T) ->                           # the blade turned about its axis so its point trails (or as docked)
     return IDENT unless @tools
