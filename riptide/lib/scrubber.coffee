@@ -2,7 +2,8 @@
 # it (or click, or the arrow keys) to go anywhere. The film waits while it is held.
 #
 #   s = new Scrubber el, {length, now: (-> t), seek: ((t) ->), hold: ((held) ->), marks: [t...], labels: [name...],
-#                         left: px, pace}
+#                         chapters: [t...], left: px, pace}
+#   (chapters: where each starts; the track shows the one playing, end to end, its shots' ticks and names)
 #   (labels: each mark's stretch's name, over the track: those that fit, and always the one playing; the same name
 #   twice in a row is one stretch. Narrow (< 560 px): the track gets a row of its own over the buttons. The whole row
 #   sits --hero-lift px higher when the browser's bars cover the element's bottom (lib/player))
@@ -74,8 +75,11 @@ class Scrubber
       last = @spans[@spans.length - 1]
       if last and last[2] is label then last[1] = marks[i + 1] ? @length
       else @spans.push [m, marks[i + 1] ? @length, label]
-    for [a] in @spans when a > 0
-      @div @track, "left: #{100 * a / @length}%; top: -3px; width: 1px; height: 8px; background: rgba(0,0,0,0.3)"
+    @ticks = for [a] in @spans when a > 0
+      [a, @div(@track, 'top: -3px; width: 1px; height: 8px; background: rgba(0,0,0,0.3)')]
+    starts = @o.chapters or [0]
+    @wins = ([a, starts[i + 1] ? @length] for a, i in starts)
+    @win = null
     @names = for [a, b, label] in @spans
       @div bar, 'top: 2px; font: 9px/12px monospace; color: #333; white-space: nowrap; transform: translateX(-50%); ' +
         'padding: 0 3px; border-radius: 6px; display: none'
@@ -109,8 +113,8 @@ class Scrubber
       to = switch e.key
         when 'ArrowLeft', 'ArrowDown' then t - (if e.shiftKey then 1 else 5)
         when 'ArrowRight', 'ArrowUp' then t + (if e.shiftKey then 1 else 5)
-        when 'Home' then 0
-        when 'End' then @length - 0.05
+        when 'Home' then @win[0]
+        when 'End' then @win[1] - 0.05
         when 'PageUp' then @mark t, -1
         when 'PageDown' then @mark t, 1
         else null
@@ -132,22 +136,41 @@ class Scrubber
     @shown = null
     @labels()
 
-  labels: (t = @now()) ->                       # the names that fit their stretch, and the one playing
+  winAt: (t) ->                                 # the chapter t is in: [start, end]
+    for w in @wins
+      return w if t < w[1]
+    @wins[@wins.length - 1]
+
+  frac: (t) -> (t - @win[0]) / ((@win[1] - @win[0]) or 1)   # where t is along the chapter's track (0..1)
+
+  windowTo: (t) ->                              # the track shows t's chapter: its ticks only
+    w = @winAt t
+    return if w is @win
+    @win = w
+    @shown = null
+    for [a, d] in @ticks
+      inside = w[0] < a < w[1]
+      d.style.display = if inside then 'block' else 'none'
+      d.style.left = "#{100 * @frac a}%" if inside
+    return
+
+  labels: (t = @now()) ->                       # the names that fit their stretch, and the one playing (the
+    @windowTo t                                 # width read only when that changes: a read every frame is a
+    cur = @spanAt t                             # layout every frame)
+    return if @shown is cur
     w = @bar.clientWidth
     return unless w
-    cur = @spanAt t
-    return if @shown is cur
     @shown = cur
     char = 5.5                                  # px a character, 9 px monospace
     want = for [a, b, label], i in @spans
-      x0 = w * a / @length
-      x1 = w * b / @length
+      x0 = w * Math.max(0, @frac a)
+      x1 = w * Math.min(1, @frac b)
       size = label.length * char + 6
-      {i, x: (x0 + x1) / 2, size, fits: label and size < x1 - x0 - 2}
+      {i, x: (x0 + x1) / 2, size, fits: label and x1 > x0 and size < x1 - x0 - 2, out: x1 <= x0}
     keep = want[cur]
     for q in want
       n = @names[q.i]
-      show = q.fits or q.i is cur
+      show = (q.fits or q.i is cur) and not q.out
       if q.i isnt cur and keep and Math.abs(q.x - keep.x) < (q.size + keep.size) / 2 + 2
         show = false                            # under the playing one's name
       n.style.display = if show and @spans[q.i][2] then 'block' else 'none'
@@ -181,9 +204,10 @@ class Scrubber
     else
       (m for m in marks when m < t - 0.5).pop() ? 0
 
-  to: (e) ->                                    # the pointer's place on the track -> a time
+  to: (e) ->                                    # the pointer's place on the track -> a time (in the chapter)
     r = @track.getBoundingClientRect()
-    @go clamp((e.clientX - r.left) / (r.width or 1), 0, 0.9995) * @length
+    @windowTo @now() unless @win
+    @go @win[0] + clamp((e.clientX - r.left) / (r.width or 1), 0, 0.9995) * (@win[1] - @win[0])
 
   go: (t) ->                                    # one seek a frame at most, the latest asked
     @want = t
@@ -195,12 +219,13 @@ class Scrubber
       @update()
 
   set: (t) ->
-    p = "#{100 * t / @length}%"
+    @windowTo t
+    p = "#{100 * clamp(@frac(t), 0, 1)}%"
     @fill.style.width = p
     @knob.style.left = p
     @bar.setAttribute 'aria-valuenow', Math.round t
     k = @o.pace or 1
-    @bar.setAttribute 'aria-valuetext', "#{mmss t / k} of #{mmss @length / k}"
+    @bar.setAttribute 'aria-valuetext', "#{mmss (t - @win[0]) / k} of #{mmss (@win[1] - @win[0]) / k}"
 
   update: ->
     t = if @dragging or @raf then @want else @now()

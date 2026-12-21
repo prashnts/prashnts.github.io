@@ -9,6 +9,7 @@
 {IDENT, add, scale, unit, M4, basis} = require 'vec'
 {compile} = require 'glmesh'
 
+GRAIN = 0.008                                   # grain: noise under 1 %, a pixel each (toon.grain to change it)
 GEO_VS = '''#version 300 es
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNor;
@@ -17,10 +18,11 @@ layout(location=3) in float aPart;
 layout(location=4) in vec2 aExtra;
 uniform mat4 uVP, uModel;
 uniform float uBias;
-out vec3 vNor, vCol;
+out vec3 vNor, vCol, vW;
 flat out float vPart, vFx;
 void main() {
-  gl_Position = uVP * uModel * vec4(aPos, 1.0);
+  vW = (uModel * vec4(aPos, 1.0)).xyz;
+  gl_Position = uVP * vec4(vW, 1.0);
   gl_Position.z -= aExtra.x * uBias * gl_Position.w;   // small parts win coplanar faces: no flicker
   vNor = mat3(uModel) * aNor;
   vCol = aCol;
@@ -30,8 +32,9 @@ void main() {
 
 GEO_FS = '''#version 300 es
 precision highp float;
-in vec3 vNor, vCol;
+in vec3 vNor, vCol, vW;
 flat in float vPart, vFx;
+uniform vec4 uCut;                                 // keeps what has dot(uCut.xyz, p) + uCut.w >= 0 (cut())
 uniform vec3 uLight, uFill, uView;
 uniform mat3 uViewRot;
 uniform float uHi, uHiAmt, uAlpha;
@@ -41,6 +44,7 @@ uniform vec3 uLamp[5];
 layout(location=0) out vec4 oCol;
 layout(location=1) out vec4 oInfo;
 void main() {
+  if (dot(uCut.xyz, vW) + uCut.w < 0.0) discard;
   vec3 n = normalize(vNor);
   if (dot(n, uView) > 0.0) n = -n;                 // two-sided: the side we see
   float key = max(dot(n, -uLight), 0.0);
@@ -78,7 +82,15 @@ uniform vec3 uEye, uDir, uRight, uUp, uGround;
 uniform int uSS;
 uniform vec2 uShadow;
 uniform float uMix;
+uniform float uGrain;                              // film grain: how strong (0: none), a grain's size in canvas
+uniform float uGrainPx;                            // pixels, and a seed that moves it every frame
+uniform float uSeed;
 out vec4 oCol;
+float hash(vec2 p) {
+  p = fract(p * vec2(443.897, 441.423));
+  p += dot(p, p.yx + 19.19);
+  return fract((p.x + p.y) * p.x);
+}
 float edgeAt(vec2 uv) {
   vec4 i0 = texture(uInfo, uv);
   float d0 = texture(uDepth, uv).r;
@@ -122,7 +134,15 @@ void main() {
     if (c.a < 0.01) c = shadowAt(uv);
     acc += vec4(c.rgb * c.a, c.a);
   }
-  oCol = acc.a > 0.0 ? vec4(acc.rgb / acc.a, acc.a / float(n) * uMix) : vec4(0.0);
+  vec4 c = acc.a > 0.0 ? vec4(acc.rgb / acc.a, acc.a / float(n) * uMix) : vec4(0.0);
+  if (uGrain > 0.0) {                                                  // grain: the machine a shade lighter or darker,
+    float g = hash(floor(gl_FragCoord.xy / uGrainPx) + uSeed) - 0.5;   // and faint specks on the page round it
+    c.rgb = clamp(c.rgb + g * uGrain, 0.0, 1.0);
+    float sa = abs(g) * uGrain * 1.1 * uMix;
+    float oa = c.a + sa * (1.0 - c.a);
+    c = oa > 0.0 ? vec4((c.rgb * c.a + vec3(step(0.0, g)) * sa * (1.0 - c.a)) / oa, oa) : vec4(0.0);
+  }
+  oCol = c;
 }'''
 
 class Toon
@@ -163,6 +183,7 @@ class Toon
 
   # the whole frame; ground = {at: [x, y, z], r: [rx, ry]}: the shadow's ellipse on the floor (or null)
   frame: (cam, size, scene, ground) ->
+    @seed = ((@seed or 0) + 1) % 4096           # the grain moves every frame
     cf = if cam.clip then (cam.cf ? 1) else 0
     if 0.002 < cf < 0.998
       @pass cam, size, cam.clip, scene, ground, 1
@@ -203,6 +224,7 @@ class Toon
     gl.uniform1i u.uProbe, if @probing then 1 else 0
     gl.uniform1f u.uBias, 0.05 * 2 / (far - near)
     gl.uniform1f u.uAlpha, 1
+    gl.uniform4f u.uCut, 0, 0, 0, 1
     gl.uniform3fv u.uLamp, @lamps
     scene this
     gl.bindVertexArray null
@@ -236,6 +258,9 @@ class Toon
     g = ground or {at: [0, 0, -1e6], r: [1, 1]}
     gl.uniform3fv p.uGround, g.at
     gl.uniform2fv p.uShadow, g.r
+    gl.uniform1f p.uGrain, (if @probing then 0 else @grain ? GRAIN)
+    gl.uniform1f p.uGrainPx, @grainPx or 1
+    gl.uniform1f p.uSeed, (@seed or 0) * 1.618
     gl.drawArrays gl.TRIANGLES, 0, 3
     gl.disable gl.BLEND
     return
@@ -249,6 +274,10 @@ class Toon
     gl.drawArrays gl.TRIANGLES, 0, count
 
   alpha: (a) -> @gl.uniform1f @geo.u.uAlpha, a
+
+  cut: (plane) ->                               # draw only where dot(plane[0..2], p) + plane[3] >= 0; null: all
+    p = plane or [0, 0, 0, 1]
+    @gl.uniform4f @geo.u.uCut, p[0], p[1], p[2], p[3]
 
   clear: (fn, additive = false) ->             # see-through or light: colour only (no outlines), blended
     gl = @gl

@@ -57,6 +57,7 @@ class Player
 
   stop: (why) ->
     @playing = false
+    @awake()
     @el.dataset.stopped = why
     @btn.textContent = '▶'
     @btn.title = @btn.ariaLabel = 'play'
@@ -67,7 +68,14 @@ class Player
       @pending = null
       @app.tick 0
 
+  awake: ->                                     # tells the app when its frames stop or come again (its sound goes
+    going = @playing and @visible and not document.hidden   # with them: paused, a hidden tab, scrolled away; a window
+    return if going is @going                   # behind another still plays)
+    @going = going
+    @app.running? going
+
   schedule: ->
+    @awake()
     return if @raf or not @playing or not @visible or document.hidden
     @raf = requestAnimationFrame (now) => @frame now
 

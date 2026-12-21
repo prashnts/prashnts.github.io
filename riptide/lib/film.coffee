@@ -79,7 +79,7 @@ class Film
       i = Math.floor(@t * 20) + 1
     else
       @reset()
-    @run i / 20 for i in [i...Math.floor(t * 20)]
+    @run i / 20, true for i in [i...Math.floor(t * 20)]
     @run t
 
   begin: (now) ->                               # the current step starts
@@ -103,8 +103,8 @@ class Film
     else
       @host.step step, u
 
-  run: (t) ->                                   # the film at time t (forward from the last run); sets @cam
-    @host.before? t
+  run: (t, quick = false) ->                    # the film at time t (forward from the last run); sets @cam (quick:
+    @host.before? t                             # a seek's replay, no camera but the one each next shot swings from)
     @t = t
     shot = @shots[@shot]
     loop
@@ -114,6 +114,7 @@ class Film
       break if u < 1
       @stepAt += 1
       if @stepAt >= shot.steps.length
+        @cam = @camOf shot, t if quick
         @stepAt = 0
         @shot = (@shot + 1) % @shots.length
         shot = @shots[@shot]
@@ -121,21 +122,23 @@ class Film
         @shotT0 = t
       @begin @stepT0 + Math.max(@stepLen, 0)
       @stepT0 = Math.min(@stepT0, t)
+    @cam = @camOf shot, t unless quick
+    @host.after? t
+    @cam
+
+  camOf: (shot, t) ->                           # the shot's camera at t: swinging from the last shot's, then its own
     local = t - @shotT0
     want = @host.camFor shot.cam, local
     from = @fromCam or want
     k = easeOut(local / @swing)                 # angles swing a little past; place and size just ease
     s = smooth(local / @swing)
-    @cam =
-      at: [0, 1, 2].map (a) -> lerp from.at[a], want.at[a], s
-      yaw: lerp from.yaw, want.yaw, k
-      pitch: lerp from.pitch, want.pitch, k
-      zoom: lerp from.zoom, want.zoom, s
-      # a close-up cuts away what is in front of it: the cut stays where the close-up wants it, and what it cuts
-      # fades out (or back in) while the camera swings (see toon)
-      clip: want.clip or from.clip or 0
-      cf: lerp (from.cf ? (if from.clip then 1 else 0)), (if want.clip then 1 else 0), s
-    @host.after? t
-    @cam
+    at: [0, 1, 2].map (a) -> lerp from.at[a], want.at[a], s
+    yaw: lerp from.yaw, want.yaw, k
+    pitch: lerp from.pitch, want.pitch, k
+    zoom: lerp from.zoom, want.zoom, s
+    # a close-up cuts away what is in front of it: the cut stays where the close-up wants it, and what it cuts
+    # fades out (or back in) while the camera swings (see toon)
+    clip: want.clip or from.clip or 0
+    cf: lerp (from.cf ? (if from.clip then 1 else 0)), (if want.clip then 1 else 0), s
 
 module.exports = {Film}
