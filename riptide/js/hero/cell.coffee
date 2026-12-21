@@ -1,5 +1,6 @@
 # cell: the load cell in the head and LIT, the board that reads it. The printed parallelogram (LoadCell41) carries
-# four BF350 strain gauges in its pockets, two on top, two under, one at each end of its window: a touch lifts its
+# four BF350 strain gauges in its pockets, two on top, two under, one at each end of its window, the two on a face
+# facing each other (grids by the beam's roots, tabs toward mid-span: the cell's drawing, 10-27): a touch lifts its
 # free end (the toolchanger's) and bends both beams into an S (drawn ~x1300), so the two ends of each beam feel it
 # the opposite way (stretched: warm, squeezed: cool). LIT (on the front, under the bumper) reads the bridge; its
 # status pixel turns LED_TOUCH while the touch line is triggered. Methods of Hero.
@@ -37,7 +38,8 @@ module.exports =
     gauges = []
     for x, i in POCKETS
       for z, j in [b[2] + CELL_H, b[2]]
-        gauges.push {c: [b[3] - x, b[1] + 5, z], up: (if j is 0 then 1 else -1), sign: SIGNS[i][j]}
+        gauges.push {c: [b[3] - x, b[1] + 5, z], up: (if j is 0 then 1 else -1), sign: SIGNS[i][j],
+        dir: (if x < (POCKETS[0] + POCKETS[1]) / 2 then -1 else 1)}   # its tabs' way along X: toward mid-span
     @cellAt = {box: [[b[0], b[1], b[2]], [b[3], b[4], b[5]]], gauges}
 
   strainOf: (g) -> g.sign * @flexNow()          # what a gauge feels now (-1..1)
@@ -99,7 +101,9 @@ module.exports =
       z = g.c[2] + g.up * 0.04
       n = [0, 0, g.up]
       bend = (x) => @flexAt x, g.c[2]           # on the beam as it bends
-      P = (x, y, dz = 0) -> [g.c[0] + x, g.c[1] + y * g.up, z + g.up * dz + bend(g.c[0] + x)]   # under: mirrored
+      P = (x, y, dz = 0) ->                     # (under: mirrored across; dir: tabs toward the other gauge)
+        X = g.c[0] + x * g.dir
+        [X, g.c[1] + y * g.up, z + g.up * dz + bend(X)]
       quad = (x0, y0, x1, y1, col, dz, f = 0) ->
         A = P(x0, y0, dz)
         B = P(x1, y0, dz)
