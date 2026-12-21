@@ -6,7 +6,7 @@
 {lathe, prism, boxMesh} = require 'shapes'
 {socketHead, gt2Pulley, bearing} = require 'hardware'
 {partBox} = require 'cadstream'
-{NICKEL, PAPER, PAPER_T, EXTRA_ID, CHROME, LED_ON, SWITCH, ROCKER} = require 'paint'
+{NICKEL, PAPER, PAPER_T, EXTRA_ID, CHROME, LED_ON, SWITCH, ROCKER, KSHOW} = require 'paint'
 
 module.exports =
   extrasBuild: (meshes) ->                      # screws, magnets, bearings, pulleys; the sheet of paper
@@ -15,6 +15,7 @@ module.exports =
     put = (x, build) =>
       g = @groupOf @meta.groups[x.g], {n: x.part}
       return unless g
+      g = 'k:' + g if KSHOW.test x.part         # (faded out while K is shown)
       id = if @probing then 0 else EXTRA_ID + n
       n += 2
       build (meshes[g] ?= new Mesh), x, id, 1.2

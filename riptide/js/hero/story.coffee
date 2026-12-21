@@ -82,7 +82,7 @@ K_HALF = K_LOCK / 2                             # a pick's lock 1 stops here, on
 TWEENS = ['mesh', 'ghost', 'vac', 'lid', 'a5', 'paper', 'air', 'lamp', 'scan', 'lock', 'cell',
           'lapse', 'etch', 'cut', 'parts', 'flyMain', 'flyHead', 'top21', 'mod', 'top242', 'coverSee', 'spot',  # (pcb)
           'kapton', 'klapse', 'peel', 'flat',
-          'cellSee', 'gaugeSpot', 'bumperSee', 'press', 'cellSolo', 'found']                                                             # (cell)
+          'cellSee', 'gaugeSpot', 'bumperSee', 'press', 'cellSolo', 'found', 'kshow']                                                             # (cell)
 EASES =
   frame: (u) ->                                 # the A5 frame set down on its top edge, then swung down: a snap
     if u < 0.45 then 0.5 * smooth(u / 0.45) else 0.5 + 0.5 * snapIn((u - 0.45) / 0.55)
@@ -197,12 +197,13 @@ module.exports =
       # 41 back: the way along the dock, then in close
       {label: 'return', cam: dockCam, steps: returnAt(s41, 0)[...6]}
       {label: 'return', cam: {look: 'slot', yaw: 48, pitch: 32, fill: 0.6}, steps: returnAt(s41, 0)[6..]}
-      # the empty head: K as it is (the key turning in its keyhole), then see-through: Family Mart's chime, K on the
-      # bass (only with no tool on, the key open), the melody shaken in place; it ends locked
+      # the empty head: K as it is (the key turning in its keyhole), its motor in full (the FFC and its holder out of
+      # the way), then see-through: Family Mart's chime, K on the bass (only with no tool on, the key open), the
+      # melody shaken in place; it ends locked
       {label: 'key ♪', cam: {look: /Limn-Toolchanger-Head|plot-lock|plot-linear-gear/, yaw: 62, pitch: 22, fill: 0.62, clip: 34}, steps: [
-        ['move', back(s41)], ['k', K_LOCK], ['wait', 0.3], ['k', K_OPEN], ['wait', 0.4],
+        ['move', back(s41)], ['kshow', 1, 0.6], ['k', K_LOCK], ['wait', 0.3], ['k', K_OPEN], ['wait', 0.4],
         ['ghost', 0.86, 0.8], ['wait', 0.3], ['tune', 'fmart'], ['wait', 0.4], ['k', K_LOCK],
-        ['wait', 0.2], ['ghost', 0, 0.7]]}
+        ['wait', 0.2], ['ghost', 0, 0.7], ['kshow', 0, 0.6]]}
       # pick 45, seen side-on from the end of the dock; then home, wide
       {label: 'pick', cam: {look: 'slot', yaw: 182, pitch: 16, fill: 0.55, clip: 34}, steps: [['focus', 4]].concat pickAt(s45, 4)}
       {label: 'home', cam: {look: 'machine', yaw: 150, pitch: 46, fill: 0.92}, steps: homed}
@@ -347,7 +348,7 @@ module.exports =
     @paper = @a5 = 1                            # the sheet above the bed, the frame lifted
     @air = @vac = @lid = @lamp = @scan = @lock = @cell = 0
     @cellSee = @gaugeSpot = @bumperSee = @press = @cellSolo = 0
-    @found = @stripHits = 0
+    @found = @stripHits = @kshow = 0
     @aim = 0
     @aimFrom = null
     @tuneSound = null

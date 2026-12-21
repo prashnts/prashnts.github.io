@@ -27,6 +27,9 @@ INKS = [[/Micron.*red/i, [196, 44, 44]], [/STABILO.*blue/i, [40, 66, 168]], [/Po
         [/STAEDTLER.*green/i, [36, 136, 70]], [/^Docked: Tool 42:/, [26, 26, 30]],   # 42: the black marker (pcb)
         [/Cutter/, [62, 44, 26]]]                 # the knife: its cut, a dark line in the Kapton
 GHOST = /^(plot-toolch-base|plot-rotor-cover)$/
+# out of the way while K is shown (kshow: faded out, with the FFC ribbon), K's motor whole behind them: the FFC's
+# holder and lid, the coupling's two upper shoulder screws and their magnet stacks (extras)
+KSHOW = /^(FFC Holder|FFC Lid)$|AA114 v00[45]\b/
 ALU = [196, 199, 206]
 NICKEL = [164, 168, 176]                        # nickel-plated magnets
 PAPER = [236, 231, 216]                         # a warm card stock, not page white
@@ -73,4 +76,4 @@ LIT_PX = {touch: [0x91, 0x3A, 0x1B], idle: [0x13, 0x9, 0x5]}   # LIT's status pi
 module.exports = {GREEN, STEEL, LAVA, WHITE, MARK, KEEP, NOT_PLASTIC, PAINT, FILLS, INKS, GHOST, ALU, NICKEL, PAPER,
   PAPER_T, AIR, LIGHT, CELL, EXTRA_ID, CHROME, LED_ON, SWITCH, ROCKER, RIBBON, RIBBON_RED, CAT6, USBC, FR4, CLAD_CU, COPPER,
   RESIST, TIN, CHIP, LED_BODY, PHOSPHOR, CAP, FERRITE, ZERO_PCB, LENS, SPOT, CLAD_TOP, KAPTON, GAUGE, FOIL, TENSION,
-  SQUEEZE, LIT_PX, BLADE_OFF, BLADE_DOWN, BEND, TAPE}
+  SQUEEZE, LIT_PX, BLADE_OFF, BLADE_DOWN, BEND, TAPE, KSHOW}

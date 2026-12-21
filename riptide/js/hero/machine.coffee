@@ -7,7 +7,7 @@
 {Toon} = require 'toon'
 {Film} = require 'film'
 {GREEN, STEEL, KEEP, NOT_PLASTIC, PAINT, FILLS, INKS, GHOST, CELL, EXTRA_ID, PAPER_T, CLAD_TOP,
- BLADE_DOWN, BEND} = require 'paint'
+ BLADE_DOWN, BEND, KSHOW} = require 'paint'
 
 SWITCH_LIFT = 22 * Math.PI / 180                # K's switch lever, up on the rack (its proven climb, 12-12)
 RACK_LOCKED = 7.54                              # K (mm, story's K_LOCK) at the STEP's rack: its -X end, the only way it
@@ -153,7 +153,7 @@ class Hero
     @pcbDraw toon, T unless @probing
     @cellDraw toon, T unless @probing
     unless @cellSolo > 0.5                      # (gone with the rest when the load cell is shown alone)
-      toon.draw @ffcBuild(), T.Y if @ffc
+      toon.draw @ffcBuild(), T.Y if @ffc and (@kshow or 0) < 0.01
       toon.draw cb if (cb = @cablesBuild())
       toon.draw @hatDraw if @hatDraw
     @inkDraw toon, T
@@ -167,6 +167,9 @@ class Hero
         toon.draw g.draw, T[g.name]
       @pcbClear toon, T
       @cellClear toon, T
+      if @ffc and 0.01 <= (@kshow or 0) < 0.99   # the ribbon fading with the parts round it
+        toon.alpha 1 - @kshow
+        toon.draw @ffcBuild(), T.Y
     return
 
   seeing: ->                                    # groups drawn see-through now (and how much), or not at all (0)
@@ -176,6 +179,8 @@ class Hero
     if @top242 < 0.999 then s.top242 = 0.9 * @top242
     else if @coverSee > 0.01 then s.top242 = 1 - 0.78 * @coverSee
     s.bumper = 1 - 0.8 * @bumperSee if @bumperSee > 0.01
+    if (@kshow or 0) > 0.01                     # K shown: what hides its motor fades out (0: not drawn at all)
+      s[g.name] = 1 - @kshow for g in @groups when g.name.startsWith 'k:'
     if @cellSolo > 0.01                         # the load cell alone: all else fades away (the pen on the head and
       a = 1 - @cellSolo                         # the sheet stay, the pen see-through)
       s[g.name] = Math.min(s[g.name] ? 1, a) for g in @groups when g.name not in ['cell', 'paper']
@@ -250,6 +255,7 @@ class Hero
       label = @meta.groups[p.g]
       g = @groupOf label, p
       continue unless g
+      g = 'k:' + g if KSHOW.test p.n           # (kshow: faded out, K's motor in full behind them)
       full = "#{label} / #{p.p} / #{p.n}"
       mark = (m for m in @marks when m[0].test full)[0]
       g = 'see:' + g if (@see?.test(full) and not mark) or mark?[2]     # marked parts stay solid unless ~see
@@ -473,6 +479,8 @@ class Hero
           M4.mul(M4.rotate([0, 0, 1], a1 - a0), M4.translate([-P[i - 1][0], -P[i - 1][1], 0]))
     for g in @groups when g.name.startsWith('see:') and not T[g.name]
       T[g.name] = T[g.name[4..]] or IDENT
+    for g in @groups when g.name.startsWith('k:') and not T[g.name]
+      T[g.name] = T[g.name[2..]] or IDENT
     T
 
   paperMatrix: ->                               # 1: above, on its way down; 0: on the bed; -1: taken away
