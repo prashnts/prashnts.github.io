@@ -1,0 +1,654 @@
+# pcb: the camera board chapter. limn draws its own tool camera's board on a copper clad with the black marker (tool
+# 42); the clad is etched (by magic: a sweep), Kapton goes over both boards and the knife (tool 44) cuts the pad
+# windows in place, the excess is peeled off; the boards are cut out, populated, and go onto the head: the main
+# board into the head top's tray (where the user's CAD has it), the LED board with the camera tip under the
+# carriage, in its mount. Before that the head has limn 2.1's top and no camera. Methods of Hero.
+#
+# Data: camboard.json (tools/camboard.py, from limn's KiCad camera_board; KiCad mm x 100). A board's own frame K:
+# x = KiCad x, y = -KiCad y (mm), z up from the board's bottom face (FR4 0.8, copper 0.035 on top, the parts on it).
+
+{IDENT, sub, add, scale, dot, cross, unit, lerp, smooth, easeOut, M4} = require 'vec'
+{Mesh, Dyn, upload} = require 'glmesh'
+{lathe, strip, glowFan} = require 'shapes'
+{triangulate} = require 'earcut'
+{PAPER_T, FR4, CLAD_CU, COPPER, RESIST, TIN, CHIP, LED_BODY, PHOSPHOR, CAP, FERRITE, ZERO_PCB, LENS,
+ SPOT, KAPTON, BLADE_OFF, BLADE_DOWN, TAPE} = require 'paint'
+
+T_FR4 = 0.8
+TOP = T_FR4 + 0.035                             # the copper's face
+CLAD = [97.2, 93.4, 177.2, 128.4]               # the clad, KiCad mm (x0, y0, x1, y1): both boards and a margin
+PCB_ID = 49000                                  # part ids: the clad, then each board
+HOP = 1.2                                       # mm the marker lifts between strokes (limn's pcb preset)
+LAPSE = 9                                       # film s for the time-lapse (all but the first strokes)
+REAL = 4                                        # strokes drawn in real time first
+MARKER = /^Docked: Tool 42:/                    # the black marker, in the second holder all along (its blue: black)
+CUT_LAPSE = 6                                   # film s for the knife's windows
+CUT_REAL = 34 * 60                              # s: run 15's camera board, all its windows (DIY PCB, 11-26)
+K_Z = [TOP + 0.03, TOP + 0.06]                  # the Kapton over the copper (25 um film + glue, drawn thicker)
+EXTRA_BLADE = 49090                             # the blade's part id (outlined on its own)
+
+# where the boards go (the carriage's frame at the model's pose): the main board as the user's CAD has it (fitted on
+# their ref's Q1131-4, Q1101 and Zero: 0.02 mm), the LED board in camera mount v4 (H1 = the lens axis), LEDs down
+MAIN_ROT = -160.01 * Math.PI / 180
+MAIN_AT = new Float32Array [Math.cos(MAIN_ROT), Math.sin(MAIN_ROT), 0, 0, -Math.sin(MAIN_ROT), Math.cos(MAIN_ROT), 0, 0,
+                            0, 0, 1, 0, 238.811, -158.047, 105.7, 1]
+HEAD_AT = new Float32Array [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 178.09, 42.57, 20.74, 1]
+
+xf = (m, p) -> [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+                m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]]
+
+quatOf = (m) ->                                 # a rotation matrix's quaternion [x, y, z, w]
+  [a, b, c, d, e, f, g, h, i] = [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]]
+  tr = a + e + i
+  if tr > 0
+    s = 0.5 / Math.sqrt(tr + 1)
+    [(h - f) * s, (c - g) * s, (d - b) * s, 0.25 / s]
+  else if a > e and a > i
+    s = 2 * Math.sqrt(1 + a - e - i)
+    [0.25 * s, (b + d) / s, (c + g) / s, (h - f) / s]
+  else if e > i
+    s = 2 * Math.sqrt(1 + e - a - i)
+    [(b + d) / s, 0.25 * s, (f + h) / s, (c - g) / s]
+  else
+    s = 2 * Math.sqrt(1 + i - a - e)
+    [(c + g) / s, (f + h) / s, 0.25 * s, (d - b) / s]
+
+slerp = (p, q, t) ->
+  d = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3]
+  q = q.map((v) -> -v) if d < 0
+  d = Math.abs d
+  if d > 0.9995
+    r = (lerp(p[k], q[k], t) for k in [0..3])
+  else
+    th = Math.acos d
+    a = Math.sin((1 - t) * th) / Math.sin th
+    b = Math.sin(t * th) / Math.sin th
+    r = (a * p[k] + b * q[k] for k in [0..3])
+  n = Math.hypot r...
+  r.map (v) -> v / n
+
+matOf = ([x, y, z, w], at) ->                   # a quaternion and a place -> a matrix
+  new Float32Array [1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
+    2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
+    2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0, at[0], at[1], at[2], 1]
+
+ringsOf = (flat) -> ([flat[i] / 100, -flat[i + 1] / 100] for i in [0...flat.length] by 2)   # KiCad x100 -> K
+
+slab = (m, rings, z0, z1, col, id, bias, sides = true) ->   # a flat body: the outline (and holes) from z0 to z1
+  if sides
+    for r in rings
+      for p, i in r
+        q = r[(i + 1) % r.length]
+        n = unit [q[1] - p[1], p[0] - q[0], 0]
+        m.tri [p[0], p[1], z0], [q[0], q[1], z0], [q[0], q[1], z1], n, n, n, col, id, bias
+        m.tri [p[0], p[1], z0], [q[0], q[1], z1], [p[0], p[1], z1], n, n, n, col, id, bias
+  pts = [].concat rings...
+  idx = triangulate rings
+  for z, k in [z0, z1]
+    n = [0, 0, (if k then 1 else -1)]
+    continue if not sides and k is 0
+    for j in [0...idx.length] by 3
+      a = pts[idx[j]]
+      b = pts[idx[j + 1]]
+      c = pts[idx[j + 2]]
+      m.tri [a[0], a[1], z], [b[0], b[1], z], [c[0], c[1], z], n, n, n, col, id, bias
+  return
+
+obox = (m, c, rot, lo, hi, col, id, s = 1) ->   # a box lo..hi round the part's centre c (K, z from the copper), turned
+  cs = Math.cos rot                             # rot about z, s its size (popping in)
+  sn = Math.sin rot
+  P = (x, y, z) -> [c[0] + s * (x * cs - y * sn), c[1] + s * (x * sn + y * cs), TOP + s * z]
+  N = (x, y, z) -> [x * cs - y * sn, x * sn + y * cs, z]
+  [x0, y0, z0] = lo
+  [x1, y1, z1] = hi
+  faces = [[[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], N(0, 0, 1)],
+           [[x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0], N(0, 0, -1)],
+           [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], N(0, -1, 0)],
+           [[x1, y1, z0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z1], N(0, 1, 0)],
+           [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], N(1, 0, 0)],
+           [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], N(-1, 0, 0)]]
+  for [a, b, cc, d, n] in faces
+    m.tri P(a...), P(b...), P(cc...), n, n, n, col, id, 1.5
+    m.tri P(a...), P(cc...), P(d...), n, n, n, col, id, 1.5
+  return
+
+disc = (m, c, z0, z1, r, col, id, s = 1) ->
+  lathe m, [c[0], c[1], TOP + s * z0], [0, 0, 1], [[0, 0], [0, r * s], [(z1 - z0) * s, r * s], [(z1 - z0) * s, 0]],
+    col, id, 1.6, 18
+
+PARTS =                                         # each kind as boxes round its centre (camera_board_fc.py's sizes)
+  LED_3528: (m, c, r, id, s) ->
+    obox m, c, r, [-1.75, -1.4, 0], [1.75, 1.4, 1.9], LED_BODY, id, s
+    disc m, c, 1.9, 1.95, 1.2, PHOSPHOR, id, s
+  'SOT-23': (m, c, r, id, s) ->
+    obox m, c, r, [-0.65, -1.45, 0.08], [0.65, 1.45, 1.03], CHIP, id, s
+    for [px, py] in [[-1, -0.95], [-1, 0.95], [1, 0]]
+      obox m, c, r, [px * 1.05 - 0.28, py - 0.2, 0], [px * 1.05 + 0.28, py + 0.2, 0.13], TIN, id, s
+  R_0805: (m, c, r, id, s) -> chip m, c, r, id, s, 0.5, CHIP
+  C_0805: (m, c, r, id, s) -> chip m, c, r, id, s, 0.85, CAP
+  L_0805: (m, c, r, id, s) -> chip m, c, r, id, s, 0.85, FERRITE
+
+chip = (m, c, r, id, s, h, col) ->
+  obox m, c, r, [-0.6, -0.625, 0], [0.6, 0.625, h], col, id, s
+  obox m, c, r, [-1.0, -0.625, 0], [-0.6, 0.625, h], TIN, id, s
+  obox m, c, r, [0.6, -0.625, 0], [1.0, 0.625, h], TIN, id, s
+
+module.exports =
+  # -- built once: the clad, the resist, both boards (slab + copper), from camboard.json --------------------------------
+  pcbInit: (data) ->
+    return unless data and not @probing
+    @pcb = data
+    gl = @gl
+    id = (k) -> PCB_ID + k
+    [x0, y0, x1, y1] = CLAD
+    clad = [[[x0, -y1], [x1, -y1], [x1, -y0], [x0, -y0]]]
+    m = new Mesh
+    slab m, clad, 0, T_FR4, FR4, id(0), 0.4
+    cu = new Mesh
+    slab cu, clad, T_FR4, TOP, CLAD_CU, id(0), 0.5, false
+    resist = new Mesh
+    copper = {head: new Mesh, main: new Mesh}
+    bench = {head: new Mesh, main: new Mesh}    # the same on the clad before the cut: the clad's id, no outlines
+    for poly in data.copper
+      rings = (ringsOf r for r in poly)
+      slab resist, rings, TOP, TOP + 0.02, RESIST, id(0), 0.8, false
+      side = if rings[0][0][0] < 121 then 'head' else 'main'
+      slab copper[side], rings, T_FR4, TOP, COPPER, id(if side is 'head' then 1 else 2), 0.9, false
+      slab bench[side], rings, T_FR4, TOP, COPPER, id(0), 0.9, false
+    boards = {}
+    for name, k in ['head', 'main']
+      b = data.boards[name]
+      holes = for [hx, hy, hd] in b.holes
+        ([hx / 100 + hd / 200 * Math.cos(a), -hy / 100 + hd / 200 * Math.sin(a)] for a in (i * Math.PI / 9 for i in [0...18]))
+      sm = new Mesh
+      slab sm, [ringsOf(b.outline)].concat(holes), 0, T_FR4, FR4, id(k + 1), 0.6
+      pts = ringsOf b.outline
+      c = [(Math.min((p[0] for p in pts)...) + Math.max((p[0] for p in pts)...)) / 2,
+           (Math.min((p[1] for p in pts)...) + Math.max((p[1] for p in pts)...)) / 2, 0.4]
+      boards[name] = {slab: upload(gl, sm), copper: upload(gl, copper[name]), copperBench: upload(gl, bench[name]), c,
+                      id: id(k + 1), parts: new Dyn(gl),
+                      key: null, at: (if name is 'main' then MAIN_AT else HEAD_AT)}
+    tape = new Mesh                             # the clad sits in a window cut in its sheet, its edges taped down
+    x0t = x0 + 6
+    x1t = x1 - 6
+    for [a, b, out] in [[[x0t, -y0], [x1t, -y0], [0, 1]], [[x0t, -y1], [x1t, -y1], [0, -1]],
+                        [[x0, -y1 + 5], [x0, -y0 - 5], [-1, 0]], [[x1, -y1 + 5], [x1, -y0 - 5], [1, 0]]]
+      edgeTape tape, a, b, out, id(0)
+    @pcbGl = {clad: upload(gl, m), cladCu: upload(gl, cu), resist: upload(gl, resist), boards, tape: upload(gl, tape),
+              glow: new Dyn(gl), spot: new Dyn(gl), pieces: new Dyn(gl), fade: {}}
+    @kaptonInit data.kapton, id(0) if data.kapton
+    # on the sheet: the clad's middle on the paper's middle, the boards' long side along the sheet's
+    @lens0 = xf HEAD_AT, [110, -110, TOP + 3.8]  # the tool camera where the CAD has it (mount v4's H1): the board is drawn
+    kc = [(x0 + x1) / 2, -(y0 + y1) / 2, 0]
+    @benchM = M4.mul M4.translate([@paperAt[0], @paperAt[1], @paperZ + PAPER_T]), M4.translate(scale(kc, -1))
+    # the marker's strokes in sheet coordinates (where the pen's tip lands), and how long limn takes for them
+    sheetOf = (w) =>
+      d = sub w, @meta.tip
+      [@pose.X + dot(d, @axes.X), @pose.Y + dot(d, @axes.Y)]
+    @strokes = for s in data.strokes
+      (sheetOf(xf(@benchM, [s[i] / 100, -s[i + 1] / 100, 0])) for i in [0...s.length] by 2)
+    @lapseLen = lens @strokes[REAL..]           # the time-lapse: the strokes after the first REAL, end to end
+    ink = @lapseLen[@lapseLen.length - 1]
+    real = ink / 50 + (@strokes.length - REAL) * (4 * HOP / 5 + 0.25)   # F3000, Z hops at 5 mm/s, travel
+    @lapseRate = Math.round(real / LAPSE / 10) * 10
+    if data.kapton                              # the knife's windows, the same way
+      cuts = for c in data.kapton.cuts
+        pts = (sheetOf(xf(@benchM, [c[i] / 100, -c[i + 1] / 100, 0])) for i in [0...c.length] by 2)
+        pts.concat [pts[0], pts[1]]             # closed, and on past the start: the blade turns into the first side
+      small = 0                                 # one about 11 mm round first, in real time (a 2.8 mm pad's window:
+      away = (c) -> Math.abs(lens([c])[1] - 11) # big enough to see the blade turn); the rest in the time-lapse
+      small = i for c, i in cuts when away(c) < away(cuts[small])
+      @cutFirst = cuts[small]
+      @cuts = (c for c, i in cuts when i isnt small)
+      @cutLen = lens @cuts
+      @cutRate = Math.round(CUT_REAL / CUT_LAPSE / 10) * 10
+    return
+
+  # the Kapton: each strip on its own (laid one after the other), ends down onto the paper past the clad; what stays
+  # on the clad once peeled; the windows that come off; what stays on each board once cut out
+  kaptonInit: (K, cid) ->
+    gl = @gl
+    [x0, y0, x1, y1] = CLAD
+    [za, zb] = K_Z
+    G = @pcbGl
+    tape = (m, xa, xb, ys) ->                   # a strip's top over [y, z] points along it (K: y = -KiCad y)
+      n = [0, 0, 1]
+      for i in [1...ys.length]
+        [ya, a] = ys[i - 1]
+        [yb, b] = ys[i]
+        m.tri [xa, ya, a], [xb, ya, a], [xb, yb, b], n, n, n, KAPTON, cid, 1.2
+        m.tri [xa, ya, a], [xb, yb, b], [xa, yb, b], n, n, n, KAPTON, cid, 1.2
+      return
+    ramp = (ya, yb) -> [[ya, 0.03], [ya + 0.4 * (yb - ya), 0.03], [yb, zb]]   # off the paper, up the clad's edge
+    ends = new Mesh
+    G.strips = for r in K.strips
+      [sx0, sy0, sx1, sy1] = (v / 100 for v in r)
+      m = new Mesh
+      ys = ramp(-sy1, -y1).concat [[-y0, zb]], ramp(-sy0, -y0).reverse()
+      tape m, sx0, sx1, ys
+      tape ends, sx0, sx1, ramp(-sy1, -y1)
+      tape ends, sx0, sx1, ramp(-sy0, -y0).reverse()
+      {draw: upload(gl, m), ya: -sy1, yb: -sy0}
+    G.ends = upload gl, ends
+    left = new Mesh
+    slab left, (ringsOf r for r in poly), za, zb, KAPTON, cid, 1.2, false for poly in K.left
+    G.left = upload gl, left
+    G.windows = for poly in K.windows           # each window: its rings, its middle
+      rings = (ringsOf r for r in poly)
+      xs = (p[0] for p in rings[0])
+      ys = (p[1] for p in rings[0])
+      {rings, c: [(Math.min(xs...) + Math.max(xs...)) / 2, (Math.min(ys...) + Math.max(ys...)) / 2]}
+    for name, B of G.boards
+      onBoard = new Mesh
+      slab onBoard, (ringsOf r for r in poly), za, zb, KAPTON, B.id, 1.2, false for poly in K.board[name] or []
+      B.kapton = upload gl, onBoard
+    return
+
+  # the marker: tool 42's pen, its blue (cap, ends, stripes) black; its ink black too (paint's INKS)
+  markerPrep: (meshes) ->
+    return if @probing                          # (part ids are records then)
+    for name, mesh of meshes when MARKER.test(name.replace(/^(see:)?tool:/, ''))
+      C = mesh.view 'c'
+      K = mesh.view 'k'
+      for i in [0...K.length]
+        part = @meta.parts[K[i]]
+        continue unless part and /^PEN /.test part.n
+        [r, g, b] = [C[i * 3], C[i * 3 + 1], C[i * 3 + 2]]
+        if b > r + 25 and b > g + 15
+          C[i * 3] = C[i * 3 + 1] = 30
+          C[i * 3 + 2] = 34
+    return
+
+  # -- the film's state ------------------------------------------------------------------------------------------------
+  chapterState: (name) ->                       # each chapter's start: what exists by then
+    board = name is 'board'
+    @cladOn = 0                                 # (the 'clad' step: with the sheet that brings it)
+    @gone = @coverSee = @spot = 0
+    @lapsing = false
+    if board                                    # before the camera: limn 2.1's top, a bare clad to come
+      @etch = @cut = @parts = @flyMain = @flyHead = @kapton = @peel = 0
+      @top21 = 1
+      @mod = @top242 = 0
+      @resistOn = false
+      @lapse = @klapse = 0
+      @lapseAt = [0, 0]
+      @cutAt = [0, 0]
+    else                                        # the camera on the head (the card, the load cell)
+      @cut = @parts = @flyMain = @flyHead = @etch = @kapton = @peel = 1
+      @top21 = 0
+      @mod = @top242 = 1
+    return
+
+  rewind: (u) ->                                # into the camera board chapter: the camera and today's top go,
+    @gone = u                                   # limn 2.1's top comes back
+    @mod = @top242 = 1 - u
+    @top21 = u
+    @chapterState 'board' if u >= 1
+
+  # a time-lapse: the tool along paths; its line laid as it passes (not traced from the tip)
+  lapseTo: (v) -> @lapseAt = @lapseAlong @strokes[REAL..], @lapseLen, @lapseAt, v   # the marker, after REAL
+  cutTo: (v) -> @cutAt = @lapseAlong @cuts, @cutLen, @cutAt, v                      # the knife, all its windows
+
+  lapseAlong: (S, L, at, v) ->                  # at: [path, mm into it] drawn up to there; on to v of the way
+    D = v * L[L.length - 1]
+    [i, d] = at
+    seg = (a, b) => @segment @worldOf(a...), @worldOf(b...)
+    knife = @carried?.knife
+    while i < S.length
+      s = S[i]
+      start = L[i]
+      walked = 0
+      for k in [1...s.length]
+        l = Math.hypot(s[k][0] - s[k - 1][0], s[k][1] - s[k - 1][1])
+        a = start + walked
+        b = a + l
+        walked += l
+        continue if b <= start + d
+        lo = Math.max(0, start + d - a) / (l or 1)
+        hi = Math.min(1, (D - a) / (l or 1))
+        break if hi <= lo and D < b
+        p = [lerp(s[k - 1][0], s[k][0], lo), lerp(s[k - 1][1], s[k][1], lo)]
+        q = [lerp(s[k - 1][0], s[k][0], hi), lerp(s[k - 1][1], s[k][1], hi)]
+        seg p, q
+        lead = [0, 0]
+        if knife                                # the axis ahead of the point, the blade along the side
+          ux = s[k][0] - s[k - 1][0]
+          uy = s[k][1] - s[k - 1][1]
+          ul = Math.hypot(ux, uy) or 1
+          lead = [BLADE_OFF * ux / ul, BLADE_OFF * uy / ul]
+          w0 = @worldOf s[k - 1]...
+          w1 = @worldOf s[k]...
+          wl = Math.hypot(w1[0] - w0[0], w1[1] - w0[1]) or 1
+          @bladeSet @worldOf(q...), [(w1[0] - w0[0]) / wl, (w1[1] - w0[1]) / wl]
+        @machine.X = q[0] + lead[0] - @tipOff.X
+        @machine.Y = q[1] + lead[1] - @tipOff.Y
+        break if D < b
+      if D < start + walked
+        d = D - start
+        break
+      i += 1
+      d = 0
+    @machine.Z = @zFor 0
+    [i, d]
+
+  pcbPath: (pts) ->                             # one stroke as limn plots it: over, down, along, up by HOP
+    [['move', {X: pts[0][0], Y: pts[0][1], pen: HOP}], ['move', {pen: 0}], ['line', pts, 50], ['move', {pen: HOP}]]
+
+  pcbReal: -> [].concat (@pcbPath(s) for s in @strokes[...REAL])...
+
+  # -- where things are ------------------------------------------------------------------------------------------------
+  boardM: (name, T) ->                          # a board on the sheet, on its way, or on the head
+    B = @pcbGl.boards[name]
+    f = if name is 'main' then @flyMain else @flyHead
+    bench = M4.mul (T.paper or IDENT), @benchM
+    home = M4.mul T.Y, B.at
+    return bench if f <= 0
+    return home if f >= 1
+    e = smooth f
+    p0 = xf bench, B.c
+    p1 = xf home, B.c
+    p = add lerp3(p0, p1, e), [0, 0, 70 * Math.sin(Math.PI * e)]
+    q = slerp quatOf(bench), quatOf(home), smooth((f - 0.15) / 0.7)
+    R = matOf q, [0, 0, 0]
+    M4.mul M4.translate(p), M4.mul(R, M4.translate(scale(B.c, -1)))
+
+  tipNow: ->                                    # the camera tip's lens, where it is (head board)
+    return null unless @pcbGl
+    xf @boardM('head', @transforms()), [110, -110, TOP + 3.8]
+
+  ledsNow: ->                                   # the LED board's four LEDs (their faces, down), where they are; or
+    return [@lensNow()] unless @pcbGl           # the lens, with no boards
+    M = @boardM 'head', @transforms()
+    (xf(M, [p.at[0], -p.at[1], TOP + 1.95]) for p in @pcb.parts when p.kind is 'LED_3528')
+
+  pcbBox: (what) ->
+    return [sub(@paperAt, [60, 30, 0]), add(@paperAt, [60, 30, 20])] unless @pcbGl
+    if what is 'clad'
+      [x0, y0, x1, y1] = CLAD
+      a = xf @benchM, [x0, -y1, 0]
+      b = xf @benchM, [x1, -y0, 0]
+      return [[a[0] - 6, a[1] - 6, a[2]], [b[0] + 6, b[1] + 6, b[2] + 14]]
+    p = @tipNow()
+    [[p[0] - 16, p[1] - 16, @paperZ], [p[0] + 16, p[1] + 16, p[2] + 14]]
+
+  # -- drawn ----------------------------------------------------------------------------------------------------------
+  partsBuild: (name, m) ->                      # the parts of one board, popping in one by one (@parts 0..1)
+    list = (p for p in @pcb.parts when p.board is name)
+    n = list.length + 2
+    pop = (k) => easeOut(Math.max(0, Math.min(1, (@parts * 1.35 - k / n) / 0.35)))
+    id = @pcbGl.boards[name].id
+    for p, k in list
+      s = pop k
+      continue if s < 0.02
+      c = [p.at[0], -p.at[1]]
+      r = p.rot * Math.PI / 180
+      if p.kind is 'RP2040_Zero'
+        o = @pcb.zero.outline                   # 18 x 23.5, its USB-C at the low KiCad y end
+        cz = [(o[0] + o[2]) / 2, -(o[1] + o[3]) / 2]
+        hw = (o[2] - o[0]) / 2
+        hh = (o[3] - o[1]) / 2
+        obox m, cz, 0, [-hw, -hh, 0.03], [hw, hh, 0.83], ZERO_PCB, id, s
+        obox m, cz, 0, [-3.5, -3.5, 0.83], [3.5, 3.5, 1.63], CHIP, id, s
+        obox m, cz, 0, [-4.47, hh - 6.3, 0.83], [4.47, hh + 1.05, 4.0], TIN, id, s
+        obox m, cz, 0, [-7.6, hh - 9.6, 0.83], [-4.6, hh - 7.0, 2.3], TIN, id, s
+        obox m, cz, 0, [4.6, hh - 9.6, 0.83], [7.6, hh - 7.0, 2.3], TIN, id, s
+      else
+        PARTS[p.kind]? m, c, r, id, s
+    if name is 'head'                           # last: the camera itself, a tip through H1, its lens down past the LEDs
+      s = pop list.length + 1
+      if s > 0.02
+        t = @pcb.tip
+        c = [t.at[0], -t.at[1]]
+        z1 = T_FR4 + t.out - TOP
+        z0 = z1 - t.len
+        lathe m, [c[0], c[1], TOP + s * z0], [0, 0, 1], [[0, 0], [0, t.d / 2 * s], [(z1 - z0) * s, t.d / 2 * s],
+          [(z1 - z0) * s, 0]], CHIP, id + 20, 1.6, 20
+        disc m, c, z1, z1 + 0.05, 0.9, LENS, id + 20, s
+    return
+
+  pcbDraw: (toon, T) ->
+    G = @pcbGl
+    return unless G
+    bench = M4.mul (T.paper or IDENT), @benchM
+    plane = (sign, s) ->                        # keeps the clad's x > s (sign 1) or x < s (-1)
+      p = xf bench, [s, 0, 0]
+      n = scale unit(sub(xf(bench, [1, 0, 0]), xf(bench, [0, 0, 0]))), sign
+      [n[0], n[1], n[2], -dot(n, p)]
+    sweep = lerp CLAD[0] - 2, CLAD[2] + 2, @etch
+    if @cladOn and @cut <= 0
+      if @etch < 1                              # not etched yet: the clad, its copper, the resist
+        toon.cut plane(1, sweep)
+        toon.draw G.clad, bench
+        toon.draw G.cladCu, bench
+        toon.draw G.resist, bench if @resistOn
+      if @etch > 0                              # etched: bare FR4 and the traces
+        toon.cut plane(-1, sweep)
+        toon.draw G.clad, bench
+        toon.draw b.copperBench, bench for k, b of G.boards
+      toon.cut null
+    if @cut > 0 and @gone <= 0 and @cellSolo < 0.01
+      @boardDraw toon, name, b, T for name, b of G.boards
+    @bladeDraw toon, T unless @cellSolo > 0.5
+    return
+
+  boardDraw: (toon, name, b, T) ->
+    M = @boardM name, T
+    toon.draw b.slab, M
+    toon.draw b.copper, M
+    if @parts > 0
+      key = Math.round(@parts * 200)
+      if b.key isnt key
+        b.key = key
+        pm = new Mesh
+        @partsBuild name, pm
+        b.parts.set pm
+      toon.draw b.parts, M
+    return
+
+  pcbClear: (toon, T) ->                        # see-through and light: the clad's offcut, the etch's glow, the
+    G = @pcbGl                                  # Kapton, the spot
+    return unless G
+    bench = M4.mul (T.paper or IDENT), @benchM
+    fade = (1 - @gone) * (1 - @cellSolo)        # the boards fading: the camera going (into the chapter), or the
+    if @cut > 0 and 0.01 < fade < 1             # load cell shown alone
+      toon.blend false
+      toon.alpha fade
+      @boardDraw toon, name, b, T for name, b of G.boards
+      toon.alpha 1
+    if @cladOn and 0 < @cut < 1                 # the offcut sinks away (its tape with it)
+      toon.blend false
+      toon.alpha 1 - @cut
+      M = M4.mul M4.translate([0, 0, -2.5 * @cut]), bench
+      toon.draw G.clad, M
+      toon.alpha 1
+    if @cladOn and @cut < 1                     # the masking tape at the clad's edges
+      toon.blend false
+      toon.alpha 0.88 * (1 - @cut)
+      toon.draw G.tape, (if @cut > 0 then M4.mul(M4.translate([0, 0, -2.5 * @cut]), bench) else bench)
+      toon.alpha 1
+    if @cladOn and 0 < @etch < 1                # the etch: a band of light sweeping along the clad
+      x = lerp CLAD[0] - 2, CLAD[2] + 2, @etch
+      g = new Mesh
+      n = [0, 0, 1]
+      hot = [255, 236, 190]
+      dark = [0, 0, 0]
+      for i in [0...12]
+        ya = -lerp(CLAD[1], CLAD[3], i / 12)
+        yb = -lerp(CLAD[1], CLAD[3], (i + 1) / 12)
+        z = TOP + 0.08
+        for [xa, xb, ca, cb] in [[x - 5, x, dark, hot], [x, x + 2.5, hot, dark]]
+          g.triC xf(bench, [xa, ya, z]), xf(bench, [xb, ya, z]), xf(bench, [xb, yb, z]), n, ca, cb, cb, 0, 0, 1
+          g.triC xf(bench, [xa, ya, z]), xf(bench, [xb, yb, z]), xf(bench, [xa, yb, z]), n, ca, cb, ca, 0, 0, 1
+      toon.blend true
+      toon.draw G.glow.set(g)
+      toon.blend false
+    @kaptonDraw toon, T, bench if G.strips
+    if @spot > 0.01 and (p = @tipNow())         # the camera tip: rings round it, it is that small
+      m = new Mesh
+      for k in [0, 0.33, 0.66]
+        f = ((@filmT or 0) * 0.9 + k) % 1
+        r = 2.2 + 9 * f
+        a = @spot * (1 - f)
+        continue if a < 0.05
+        for i in [0...36]
+          t0 = 2 * Math.PI * i / 36
+          t1 = 2 * Math.PI * (i + 1) / 36
+          strip m, [p[0] + r * Math.cos(t0), p[1] + r * Math.sin(t0), p[2]],
+            [p[0] + r * Math.cos(t1), p[1] + r * Math.sin(t1), p[2]], 0.35 + 0.3 * a, SPOT, p[2] - 0.2
+      toon.alpha Math.min(1, @spot)
+      toon.draw G.spot.set(m)
+      toon.alpha 1
+    return
+
+  kaptonDraw: (toon, T, bench) ->               # see-through amber over the copper
+    G = @pcbGl
+    a = 0.55 * (1 - @gone) * (1 - @cellSolo)
+    return if a < 0.01
+    toon.blend false
+    toon.alpha a
+    if @cladOn and @cut <= 0 and @kapton > 0
+      if @peel <= 0                             # laid, a strip at a time, from the near end over the clad
+        dy = unit sub(xf(bench, [0, 1, 0]), xf(bench, [0, 0, 0]))
+        for st, k in G.strips
+          u = Math.max 0, Math.min(1, @kapton * G.strips.length - k)
+          continue if u <= 0
+          p = xf bench, [0, lerp(st.ya, st.yb, u), 0]
+          toon.cut [-dy[0], -dy[1], -dy[2], dot(dy, p)]
+          toon.draw st.draw, bench
+        toon.cut null
+      else                                      # peeled: the windows come off one by one (lifted, shrinking)
+        toon.draw G.ends, bench
+        toon.draw G.left, bench
+        if @peel < 1
+          m = new Mesh
+          n = G.windows.length
+          for w, k in G.windows
+            f = Math.max 0, Math.min(1, (@peel * (n + 3) - k) / 3)
+            continue if f >= 1
+            e = smooth f
+            sc = 1 - e
+            rings = (([w.c[0] + (q[0] - w.c[0]) * sc, w.c[1] + (q[1] - w.c[1]) * sc] for q in r) for r in w.rings)
+            slab m, rings, K_Z[0] + 5 * e, K_Z[1] + 5 * e, KAPTON, PCB_ID, 1.2, false
+          toon.draw G.pieces.set(m), bench
+    if @cut > 0 and @peel >= 1                  # on each board (trimmed), wherever it goes
+      toon.draw B.kapton, @boardM(name, T) for name, B of G.boards
+    toon.alpha 1
+    return
+
+  # -- the knife: a drag knife, its blade's point 0.5 mm behind the axis; the blade turns to trail the way it is
+  # pulled (the point a trailer behind the axis), so at a corner the head swings round the point (knifePath)
+  bladeOf: ->                                   # the knife tool (Cutter), if the model has one
+    @knife ?= (t for t in @tools when /Cutter/.test t.name)[0] or false
+
+  bladeFollow: ->                               # the point dragged after the axis (the knife's tip, now)
+    t = @bladeOf()
+    return null unless t
+    c = add t.tip, t.at                         # the swivel axis's foot
+    u = t.bladeU or [1, 0]
+    P = t.bladeP or [c[0] - BLADE_OFF * u[0], c[1] - BLADE_OFF * u[1]]
+    v = [c[0] - P[0], c[1] - P[1]]
+    l = Math.hypot v...
+    if l > BLADE_OFF                            # pulled: the point follows, the blade turns to trail
+      u = [v[0] / l, v[1] / l]
+      P = [c[0] - BLADE_OFF * u[0], c[1] - BLADE_OFF * u[1]]
+    else if l > 1e-4 then u = [v[0] / l, v[1] / l]
+    t.bladeU = u
+    t.bladeP = P
+    [P[0], P[1], c[2]]
+
+  bladeAim: (a, b) ->                           # the blade along a -> b (sheet mm), its point on a
+    w0 = @worldOf a...
+    w1 = @worldOf b...
+    l = Math.hypot(w1[0] - w0[0], w1[1] - w0[1]) or 1
+    @bladeSet w0, [(w1[0] - w0[0]) / l, (w1[1] - w0[1]) / l]
+
+  bladeSet: (P, u) ->                           # a time-lapse puts the point on its path, the blade along it
+    t = @bladeOf()
+    return unless t
+    t.bladeU = u
+    t.bladeP = P
+
+  bladeFind: (m) ->                             # the blade's axis and where its point is (the CAD's), once
+    return unless m and m.count
+    P = m.view 'p'
+    lo = Infinity
+    lo = Math.min lo, P[i + 2] for i in [0...P.length] by 3
+    xs = []
+    ys = []
+    [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
+    for i in [0...P.length] by 3
+      [x0, x1] = [Math.min(x0, P[i]), Math.max(x1, P[i])]
+      [y0, y1] = [Math.min(y0, P[i + 1]), Math.max(y1, P[i + 1])]
+      if P[i + 2] < lo + 0.05
+        xs.push P[i]
+        ys.push P[i + 1]
+    c = [(x0 + x1) / 2, (y0 + y1) / 2]          # the shank's axis
+    px = xs.reduce(((a, b) -> a + b), 0) / xs.length - c[0]
+    py = ys.reduce(((a, b) -> a + b), 0) / ys.length - c[1]
+    @bladeCAD = {c, angle: Math.atan2(py, px), off: Math.hypot(px, py)}
+
+  bladeMatrix: (T) ->                           # the blade turned about its axis so its point trails (or as docked)
+    return IDENT unless @tools
+    t = @bladeOf()
+    B = @bladeCAD
+    return (if t then T[t.name] else IDENT) unless t and B
+    u = t.bladeU or [Math.cos(B.angle + Math.PI), Math.sin(B.angle + Math.PI)]
+    turn = Math.atan2(-u[1], -u[0]) - B.angle   # the point goes to -u (it trails)
+    M4.mul T[t.name], M4.about([B.c[0], B.c[1], 0], [0, 0, 1], turn)
+
+  bladeDraw: (toon, T) ->                       # (the blade is drawn as a group, turned: bladeMatrix); docked or on
+    t = @bladeOf()                              # its way, its point stays where the blade is
+    return unless t and not t.carried
+    c = add t.tip, t.at
+    u = t.bladeU or [1, 0]
+    t.bladeP = [c[0] - BLADE_OFF * u[0], c[1] - BLADE_OFF * u[1]]
+    return
+
+  knifePath: (pts) ->                           # where the axis goes so the point cuts pts (sheet mm): ahead of the
+    out = []                                    # point along each side, then round each corner about it
+    for i in [1...pts.length]
+      a = pts[i - 1]
+      b = pts[i]
+      l = Math.hypot(b[0] - a[0], b[1] - a[1]) or 1
+      u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+      out.push [a[0] + BLADE_OFF * u[0], a[1] + BLADE_OFF * u[1]] if i is 1
+      out.push [b[0] + BLADE_OFF * u[0], b[1] + BLADE_OFF * u[1]]
+      continue unless i < pts.length - 1
+      c = pts[i + 1]
+      l2 = Math.hypot(c[0] - b[0], c[1] - b[1]) or 1
+      v = [(c[0] - b[0]) / l2, (c[1] - b[1]) / l2]
+      a0 = Math.atan2 u[1], u[0]
+      a1 = Math.atan2 v[1], v[0]
+      da = a1 - a0
+      da -= 2 * Math.PI while da > Math.PI
+      da += 2 * Math.PI while da < -Math.PI
+      for k in [1..6]                           # the swivel: the axis on a circle round the corner
+        th = a0 + da * k / 6
+        out.push [b[0] + BLADE_OFF * Math.cos(th), b[1] + BLADE_OFF * Math.sin(th)]
+    out
+
+  firstCut: -> @cutFirst                        # the window cut in real time
+
+lerp3 = (a, b, t) -> [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]
+
+edgeTape = (m, a, b, out, id) ->                # masking tape along a clad edge (K, a -> b), 3.5 on the clad,
+  prof = [[-3.5, TOP + 0.03], [0, TOP + 0.03], [0.9, 0.04], [5.5, 0.04]]   # down its edge, 5.5 on the sheet
+  n = [0, 0, 1]
+  for i in [1...prof.length]
+    [d0, z0] = prof[i - 1]
+    [d1, z1] = prof[i]
+    A = [a[0] + out[0] * d0, a[1] + out[1] * d0, z0]
+    B = [b[0] + out[0] * d0, b[1] + out[1] * d0, z0]
+    C = [b[0] + out[0] * d1, b[1] + out[1] * d1, z1]
+    D = [a[0] + out[0] * d1, a[1] + out[1] * d1, z1]
+    m.tri A, B, C, n, n, n, TAPE, id, 1.3
+    m.tri A, C, D, n, n, n, TAPE, id, 1.3
+  return
+
+lens = (paths) ->                               # where each path starts along all of them, end to end (and the total)
+  out = [0]
+  for s in paths
+    l = 0
+    l += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]) for i in [1...s.length]
+    out.push out[out.length - 1] + l
+  out

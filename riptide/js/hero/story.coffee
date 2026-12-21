@@ -1,5 +1,6 @@
-# story: the film limn plays (lib/film runs it): a sheet goes down, a card is drawn with two pens (crosses first,
-# then the camera finds them), the key, the load cell, the vacuum. The steps of its own kinds (move, line, pick,
+# story: the film limn plays (lib/film runs it), in chapters: the card (a sheet goes down, a card is drawn with two
+# pens, crosses first, then the camera finds them; the key, the load cell, the vacuum), the camera board (limn makes
+# its own camera's board: pcb.coffee), the load cell (cell.coffee). The steps of its own kinds (move, line, pick,
 # drop, focus, clear) are here; methods of Hero.
 
 {lerp, smooth, snapIn} = require 'vec'
@@ -78,7 +79,10 @@ sung = (d, ux, uy, feed, text) ->               # SING_MOVE (ext/limn/motor_tune
 K_OPEN = 0                                      # the K rack's travel, mm: 0 = the key lines up with the keyhole
 K_LOCK = 7.54                                   # the key a quarter turn on (the rack's pinion: 4.8 mm)
 K_HALF = K_LOCK / 2                             # a pick's lock 1 stops here, on its middle detent (rack v3, 12-12)
-TWEENS = ['mesh', 'ghost', 'vac', 'lid', 'a5', 'paper', 'air', 'lamp', 'scan', 'lock', 'cell']
+TWEENS = ['mesh', 'ghost', 'vac', 'lid', 'a5', 'paper', 'air', 'lamp', 'scan', 'lock', 'cell',
+          'lapse', 'etch', 'cut', 'parts', 'flyMain', 'flyHead', 'top21', 'mod', 'top242', 'coverSee', 'spot',  # (pcb)
+          'kapton', 'klapse', 'peel', 'flat',
+          'cellSee', 'gaugeSpot', 'bumperSee', 'press', 'cellSolo']                                                             # (cell)
 EASES =
   frame: (u) ->                                 # the A5 frame set down on its top edge, then swung down: a snap
     if u < 0.45 then 0.5 * smooth(u / 0.45) else 0.5 + 0.5 * snapIn((u - 0.45) / 0.55)
@@ -172,20 +176,25 @@ module.exports =
     red = crossAt(@crosses[0]..., 4).concat crossAt(@crosses[1]..., 4), path(petals)
     second = path(middle).concat path(stem), path(leaf(stemFrom + 22, F.Y + 2.6, 1)),
       path(leaf(stemFrom + 36, F.Y + 2.9, -1))
-    camAt = (c) -> {X: c[0] + 29.6, Y: c[1] - 5.05, Z: TRAVEL_Z}   # the tool camera over a point of the sheet
-    camAt = camAt.bind this
-    [
+    lens = @lensOff()                            # the tool camera over a point of the sheet
+    camAt = (c) -> {X: c[0] - lens.X, Y: c[1] - lens.Y, Z: TRAVEL_Z}
+    sheetCam = {look: /^Composant5|Vacuum bed body/, yaw: 200, pitch: 40, fill: 0.84}
+    dockCam = {look: /Dock-Item|DockBase|^Docked/, yaw: 72, pitch: 38, fill: 0.85}
+    cladCam = {look: 'clad', yaw: 214, pitch: 64, fill: 0.95}
+    s42 = @seat[1]                              # the black marker
+    s44 = @seat[3]                              # the knife
+    card = [
       # a sheet goes on the bed and the vacuum takes it (the air down through it); the A5 frame goes on top edge
       # first, then swings down and snaps
-      {label: 'sheet', cam: {look: /^Composant5|Vacuum bed body/, yaw: 200, pitch: 40, fill: 0.84}, steps: [
-        ['wait', 0.4], ['paper', 0, 2.0], ['vac', 1, 0.5], ['air', 1, 0.5, 'paper'], ['wait', 1.4], ['air', 0, 0.5],
+      {label: 'sheet', chapter: 'card', cam: sheetCam, steps: [
+        ['chapter', 'card'], ['wait', 0.4], ['paper', 0, 2.0], ['vac', 1, 0.5], ['air', 1, 0.5, 'paper'], ['wait', 1.4], ['air', 0, 0.5],
         ['a5', 0, 2.2, 'frame'], ['wait', 0.3]]}
       # pick 41, from home (the empty head's key open since its last return); after it a plot loads its bed mesh:
       # from then on Z follows the sheet's surface (lead screw, Z's whine)
-      {label: 'pick', cam: {look: /Dock-Item|DockBase|^Docked/, yaw: 72, pitch: 38, fill: 0.85}, steps: pickAt(s41, 0)}
+      {label: 'pick', cam: dockCam, steps: pickAt(s41, 0)}
       {label: 'draw', cam: {look: 'sheet', yaw: 112, pitch: 50, fill: 0.95, sway: 5}, steps: homed.concat red}
       # 41 back: the way along the dock, then in close
-      {label: 'return', cam: {look: /Dock-Item|DockBase|^Docked/, yaw: 72, pitch: 38, fill: 0.85}, steps: returnAt(s41, 0)[...6]}
+      {label: 'return', cam: dockCam, steps: returnAt(s41, 0)[...6]}
       {label: 'return', cam: {look: 'slot', yaw: 48, pitch: 32, fill: 0.6}, steps: returnAt(s41, 0)[6..]}
       # the empty head: K as it is (the key turning in its keyhole), then see-through: Family Mart's chime, K on the
       # bass (only with no tool on, the key open), the melody shaken in place; it ends locked
@@ -202,7 +211,7 @@ module.exports =
         ['wait', 0.7], ['cell', 0, 0.3], ['move', {pen: 4}]]}
       # where it lands: it draws a cross of its own beside the first pen's, the camera centres on each
       {label: 'cross', cam: {look: 'lens', yaw: 90, pitch: 30, fill: 0.75, clip: 40}, steps: crossAt(14, 38, 4, true)}
-      # as limn does it: the camera over one cross, found; over the other, found
+      # as limn does it: the camera over one cross, found; over the other, found (its LEDs light the paper)
       {label: 'camera', cam: {look: 'field', yaw: 90, pitch: 26, fill: 0.8, clip: 40}, steps: [
         ['move', camAt(@crosses[0])], ['lamp', 1, 0.4], ['aim', 0, true], ['scan', 1, 0.9], ['lock', 1, 0.15],
         ['wait', 0.6], ['lock', 0, 0.01], ['scan', 0, 0.25], ['aim', 1, true], ['move', camAt([14, 38])],
@@ -210,20 +219,112 @@ module.exports =
         ['aim', 0, true]]}
       # the card is done: limn plays its New Year fanfare on the X/Y motors (each note a move at its speed)
       {label: 'draw ♪', cam: {look: 'sheet', yaw: 136, pitch: 54, fill: 0.9, sway: 5}, steps: second.concat [
-        ['move', {pen: 8}], ['tune', 'fanfare'], ['wait', 0.4]]}
+        ['move', {pen: 8}], ['wait', 1.5], ['tune', 'fanfare'], ['wait', 0.4]]}
       # 45 back in its slot: in locked, open, out
       {label: 'return', cam: {look: /Dock-Item|DockBase|^Docked/, yaw: 84, pitch: 38, fill: 0.85}, steps: returnAt(s45, 4).concat [
         ['move', @start]]}
       # the frame comes off; the sheet is still held by the vacuum
-      {label: 'frame off', name: 'held', cam: {look: /^Composant5|Vacuum bed body/, yaw: 200, pitch: 40, fill: 0.84}, steps: [
+      {label: 'frame off', name: 'held', cam: sheetCam, steps: [
         ['a5', 1, 1.6], ['air', 1, 0.5, 'paper'], ['wait', 1.0]]}
       # the air's whole way, with the fan box's lid off: from under the paper through both blowers in series and
       # out; then the vacuum stops
       {label: 'vacuum', cam: {look: /Vacuum fan box \(|Sunon|hose port/, yaw: 84, pitch: 24, fill: 0.86}, steps: [
         ['lid', 1, 1.4], ['air', 1, 0.3, 'all'], ['wait', 4.2], ['air', 0, 0.5], ['vac', 0, 0.8], ['lid', 0, 1.2]]}
-      {label: 'sheet out', cam: {look: /^Composant5|Vacuum bed body/, yaw: 200, pitch: 40, fill: 0.84}, steps: [
+      {label: 'sheet out', cam: sheetCam, steps: [
         ['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
     ]
+    # the camera board (pcb.coffee): before the camera. The camera and today's top go, limn 2.1's top is back; limn
+    # draws the camera's board on a copper clad with the black marker (42), the clad is etched; Kapton over both
+    # boards, the knife (44) cuts its windows in place (a drag knife: the blade turns to trail), the excess peeled
+    # off; the boards are cut out, the parts go on; the main board into the head's top, the LED board and the camera
+    # tip under the carriage
+    first = @firstCut?()
+    knifeAt = if first then @knifePath(first) else null
+    board = if not @pcbGl then [] else [
+      {label: 'before', chapter: 'camera board', cam: {look: /Head top v3 - Tray|Top Cover \(limn 2\.1\)|Limn-Z42-Motor-Base/, yaw: 206, pitch: 50, fill: 0.6}, steps: [
+        ['wait', 0.4], ['rewind'], ['wait', 0.6]]}
+      # the clad in a window cut in a sheet, its edges taped to it: it comes down with the sheet; no vacuum yet
+      # then: the A5 frame holds the sheet flat
+      {label: 'clad', cam: sheetCam, steps: [
+        ['clad'], ['paper', 0, 2.0], ['wait', 0.6], ['a5', 0, 2.2, 'frame'], ['flat', 1, 0.3], ['wait', 0.3]]}
+      {label: 'pick', cam: dockCam, steps: [['focus', 1]].concat pickAt(s42, 1)}
+      # G28, the bed mesh, a few strokes as limn makes them, then the rest as a time-lapse
+      {label: 'plot', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92, sway: 4}, steps: homed.concat @pcbReal(), [
+        ['lapse', 1, 9], ['move', {pen: 8}]]}
+      {label: 'return', cam: dockCam, steps: returnAt(s42, 1).concat [['move', @start]]}
+      {label: 'etch', cam: cladCam, steps: [['resist'], ['wait', 0.4], ['etch', 1, 2.8], ['wait', 0.5]]}
+      # Kapton over both boards: a strip across the LED board, two across the main board, their ends taped down
+      # past the clad
+      {label: 'kapton', cam: cladCam, steps: [['kapton', 1, 2.4], ['wait', 0.5]]}
+      {label: 'pick', cam: dockCam, steps: [['focus', 3]].concat pickAt(s44, 3)}
+      # the knife: home, then the first window in real time, close (the blade turns at each corner), the rest as a
+      # time-lapse
+      {label: 'cut', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92}, steps: homed.concat(
+        if knifeAt then [['move', {X: knifeAt[0][0], Y: knifeAt[0][1], pen: 3}]] else [])}
+      {label: 'cut', cam: {look: 'knife', yaw: 230, pitch: 34, fill: 0.85, clip: 30}, steps: (if knifeAt then [
+        ['blade', first[0], first[1]], ['move', {pen: 0}], ['line', knifeAt, 2], ['move', {pen: 1.2}]] else [])}
+      {label: 'cut', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92, sway: 4}, steps: [
+        ['klapse', 1, 6], ['move', {pen: 8}]]}
+      {label: 'return', cam: dockCam, steps: returnAt(s44, 3).concat [['move', @start]]}
+      # the excess peeled off by hand: the windows come off, the pads show; then the boards are cut out, the parts go on
+      {label: 'peel', cam: cladCam, steps: [
+        ['wipe'], ['peel', 1, 2.4], ['wait', 0.3], ['cut', 1, 1.0], ['parts', 1, 2.6], ['wait', 0.8]]}
+      # the head's top comes off: the main board goes in its tray; today's top on, see-through a while
+      {label: 'install', cam: {look: /Head top v3 - Tray|Top Cover \(limn 2\.1\)|Limn-Z42-Motor-Base/, yaw: 206, pitch: 62, fill: 0.55}, steps: [
+        ['top21', 0, 1.0], ['mod', 1, 0.7], ['flyMain', 1, 2.2], ['wait', 0.3], ['top242', 1, 0.9], ['coverSee', 1, 0.3],
+        ['wait', 1.4], ['coverSee', 0, 0.8]]}
+      # the LED board and the camera under the carriage, in its mount: the camera is the small black tip; its four
+      # LEDs light
+      {label: 'camera', cam: {look: 'tip', yaw: 150, pitch: -32, fill: 0.7, clip: 12}, steps: [
+        ['flyHead', 1, 2.4], ['spot', 1, 0.4], ['wait', 1.8], ['lamp', 1, 0.4], ['wait', 1.0], ['lamp', 0, 0.4],
+        ['spot', 0, 0.3]]}
+      {label: 'sheet out', cam: sheetCam, steps: [
+        ['a5', 1, 1.6], ['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
+    ]
+    # the load cell (cell.coffee): its gauges, a pen's weight, a touch as LIT reads it (its pixel), touches over the
+    # sheet
+    touches = [[30, 60], [70, 60], [70, 120], [30, 120]]
+    tap = (x, y) -> [['move', {X: x, Y: y, pen: 1.5}], ['move', {pen: 0}, 0.75], ['cell', 1, 0.15], ['wait', 0.25],
+                     ['cell', 0, 0.2], ['move', {pen: 1.5}]]
+    cell = [
+      {label: 'sheet', chapter: 'load cell', cam: sheetCam, steps: [
+        ['chapter', 'cell'], ['wait', 0.3], ['paper', 0, 1.8], ['vac', 1, 0.5], ['air', 1, 0.4, 'paper'], ['wait', 0.6],
+        ['air', 0, 0.4], ['a5', 0, 2.2, 'frame'], ['wait', 0.3]]}
+      # how it works: pushed, the free end rises and the beams bend into an S; the gauges at their ends stretch or
+      # squeeze
+      {label: 'gauges', cam: {look: 'cell', yaw: 64, pitch: 16, fill: 0.82}, steps: [
+        ['cellSolo', 1, 0.8], ['gaugeSpot', 1, 0.4], ['wait', 1.4], ['gaugeSpot', 0, 0.4],
+        ['press', 1, 0.9], ['wait', 0.7], ['press', 0, 0.9], ['wait', 0.3], ['press', 1, 0.9], ['wait', 0.7],
+        ['press', 0, 0.9], ['wait', 0.3], ['cellSolo', 0, 0.6]]}
+      {label: 'pick', cam: dockCam, steps: pickAt(s41, 0)}
+      {label: 'home', cam: {look: 'machine', yaw: 150, pitch: 46, fill: 0.92}, steps: homed}
+      # a touch: the pen comes down until the cell feels it (its gauges); LIT, on the front under the bumper, reads it
+      # (its pixel) while the pen stays down; then touches over the sheet, both in view
+      {label: 'touch', cam: {look: 'touch', yaw: 64, pitch: 8, fill: 0.8}, steps: [
+        ['cellSolo', 1, 0.6],
+        ['move', {X: 40, Y: 30, pen: 6}], ['move', {pen: 1.2}], ['move', {pen: 0}, 1.1], ['cell', 1, 0.2], ['wait', 1.6]]}
+      {label: 'touch', cam: {look: 'lit', yaw: 150, pitch: 42, fill: 0.5}, steps: [
+        ['cellSolo', 0, 0.4], ['bumperSee', 1, 0.3], ['wait', 1.5], ['cell', 0, 0.3], ['wait', 0.5],
+        ['move', {pen: 2}], ['ghost', 0.86, 0.4], ['cellSee', 1, 0.3]]}
+      {label: 'touch', cam: {look: 'cell+lit', yaw: 120, pitch: 34, fill: 0.86}, steps: [].concat(
+        (tap(x, y) for [x, y] in touches)..., [['move', {pen: 6}], ['cellSee', 0, 0.3], ['ghost', 0, 0.4],
+        ['bumperSee', 0, 0.5]])}
+      {label: 'return', cam: dockCam, steps: returnAt(s41, 0).concat [['move', @start]]}
+      {label: 'sheet out', cam: sheetCam, steps: [
+        ['a5', 1, 1.6], ['vac', 0, 0.8], ['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
+    ]
+    card.concat board, cell
+
+  chapters: ->                                  # [{name, t}]: where each chapter starts
+    starts = @film.starts()
+    ({name: s.chapter, t: starts[i]} for s, i in @film.shots when s.chapter)
+
+  chapterNow: ->                                # the chapter playing
+    name = null
+    for s, i in @film.shots
+      name = s.chapter if s.chapter
+      return name if i is @film.shot
+    name
 
   reset: ->                                     # the film's first frame: tools home, line wiped
     for t in @tools
@@ -242,25 +343,30 @@ module.exports =
     @ghost = 0
     @paper = @a5 = 1                            # the sheet above the bed, the frame lifted
     @air = @vac = @lid = @lamp = @scan = @lock = @cell = 0
+    @cellSee = @gaugeSpot = @bumperSee = @press = @cellSolo = 0
     @aim = 0
     @aimFrom = null
     @tuneSound = null
     @mesh = 0
+    @flat = 0
     @sucked = false
     @fanAngle = 0
     @runT = 0
     @lineClear()
     @ledArt?.fill 0
+    @chapterState 'card'
 
   before: (t) ->
     @fanAngle += Math.max(0, t - (@runT or 0)) * 2 * Math.PI * 0.8 * @vac     # the blowers, slowed for the eye
     @runT = t
     @filmT = t
     @tuneSound = null                           # a tune in place sets its notes again while it plays
-    @credit = null
+    @credit = @caption = null
+    @lapsing = false
 
   after: ->
     @zMesh = (@mesh or 0) * meshAt(@machine.X, @machine.Y)
+    @caption = c if (c = @flexCaption())       # what LIT reads, and how much the bend is drawn bigger
     for a in ['X', 'Y']                         # the X and Y endstops (micro switches at 0): pressed, let go
       was = @atStop?[a] ? false
       now = @machine[a] <= 0.02
@@ -289,6 +395,7 @@ module.exports =
       when 'tune'
         @tuneBase = {X: @machine.X, Y: @machine.Y, Z: @machine.Z}
         @tuneLength step[1]
+      when 'rewind' then 1.6 * @pace
       when 'line'
         pts = step[1]
         dist = [0]
@@ -387,6 +494,15 @@ module.exports =
         @tuneAt step[1], u, @tuneBase
         @tuneBase = null if u >= 1
       when 'focus' then @focusSlot = step[1]
+      when 'chapter' then @chapterState step[1]
+      when 'rewind' then @rewind u
+      when 'blade' then @bladeAim step[1], step[2] if u >= 1   # the knife's blade along its first side
+      when 'wipe' then @lineClear() if u >= 1   # the knife's cuts: they go with the windows
+      when 'clad' then @cladOn = 1              # the sheet that comes in carries the clad
+      when 'resist'                             # the etch: the marker's lines are the resist from here
+        if u >= 1
+          @lineClear()
+          @resistOn = true
       when 'aim'                                # the crosshair turns to another cross, from where it is
         if step[2] then @aimFrom = null
         else if @aim isnt step[1]
@@ -396,13 +512,23 @@ module.exports =
       when 'clear'
         if u >= 1
           @sucked = false                       # a new sheet: not flattened yet
+          @flat = 0
+          @cladOn = 0                           # (the clad goes with its sheet)
           @lineClear()
           @ledArt?.fill 0
     return
 
   tweened: (step, u) ->
     @airMode = step[3] if step[0] is 'air' and step[3]
-    @sucked = true if step[0] is 'vac' and step[1] is 1 and u >= 1    # flat from now on, held or not
+    if step[0] is 'lapse'
+      @lapsing = u < 1
+      @lapseTo @lapse
+      @caption = "time-lapse ×#{@lapseRate}" if u < 1
+    if step[0] is 'klapse'
+      @lapsing = u < 1
+      @cutTo @klapse
+      @caption = "time-lapse ×#{@cutRate}" if u < 1
+    @sucked = true if step[0] in ['vac', 'flat'] and step[1] is 1 and u >= 1    # flat from now on, held or not
     return unless u >= 1 and @live             # a tween's end, played: what it sounds like
     switch step[0]
       when 'a5' then @sfx (if step[1] is 0 then 'snap' else 'tick')

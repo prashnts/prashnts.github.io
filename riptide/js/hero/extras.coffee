@@ -118,10 +118,13 @@ module.exports =
     return F.dyn if F.key is key
     F.key = key
     zb = Math.max 97.8, 104.4 + dz / 2
-    yz = [[-106.5, 99.95], [-75.05, 99.95], [-72.45, 97.05], [-70.9, 97.15], [-70.25, 97.8], [-70.25, zb]]
+    # its back leg 1.3 mm off the tray's FFC guide wall (y -70.33) and in front of the calque cover's lip (y -69.0,
+    # from z 106.2): on the wall itself it went into both; the front leg stays where it enters the holder
+    yz = [[-106.5, 99.95], [-75.05, 99.95], [-72.45, 97.05], [-70.6, 97.1], [-69.5, 97.45], [-68.95, 98.1],
+          [-68.95, zb]]
     for j in [1..14]
       a = Math.PI * (1 - j / 14)
-      yz.push [-63.75 + 6.5 * Math.cos(a), zb + 6.5 * Math.sin(a)]
+      yz.push [-63.1 + 5.85 * Math.cos(a), zb + 5.85 * Math.sin(a)]
     yz.push [-57.25, 85.5 + dz], [-58.1, 84.65 + dz], [-67.65, 84.65 + dz], [-68.45, 83.9 + dz], [-68.45, 81.2 + dz]
     m = new Mesh
     for i in [0...yz.length - 1]

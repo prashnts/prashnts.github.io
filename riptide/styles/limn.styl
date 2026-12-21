@@ -55,6 +55,33 @@ body.limn
       vertical-align 0.5em
       &:hover
         color $base03
+    .hero-demos                     // the chapters: "-> name" each, the one playing bold
+      display table
+      margin-top 8px
+      padding 5px 12px 6px 10px
+      background rgba(254, 254, 254, 0.82)
+      border-radius 10px
+      font 13px/1.6 type-fira
+      &[hidden]
+        display none
+      a
+        display block
+        pointer-events auto
+        color rgba($violet, 0.85)
+        text-decoration none
+        border-bottom none              // (the site's links underline with a border on hover: one line only)
+        &:hover, &:visited
+          border-bottom none
+          opacity 1
+        &::before
+          content '-> '
+          opacity 0.7
+        &:hover
+          color $violet
+          text-decoration underline
+        &.on
+          color $violet
+          font-weight 700
     .hero-credit
       opacity 0                     // hidden till a tune plays (no fade-out of an empty pill at load)
     .hero-credit a

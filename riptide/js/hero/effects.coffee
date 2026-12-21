@@ -1,10 +1,38 @@
-# effects: what is shown, not built: the air (vacuum), the tool camera's light and crosshair, the load cell's touch.
+# effects: what is shown, not built: the air (vacuum), the tool camera's LEDs and what it sees (its field, a
+# crosshair), the load cell's touch.
 # Drawn over the scene as colour only (no outlines). Methods of Hero.
 
 {sub, add, scale, cross, length, unit, perp, lerp} = require 'vec'
 {Mesh, Dyn} = require 'glmesh'
 {glowFan, strip, catmull} = require 'shapes'
-{AIR, LIGHT, CELL, PAPER_T} = require 'paint'
+{AIR, LIGHT, CELL, PAPER_T, CLAD_TOP} = require 'paint'
+
+arrow = (m, tip, u, view, L, a, w, col) ->     # an MDI arrow pointing along u: a shaft L long, a head of two arms a
+  # back and a across; round-capped, round-joined, w wide; its plane holds u and faces the camera as much as it can
+  v = cross u, view
+  v = if length(v) < 1e-6 then perp(u) else unit(v)
+  nrm = cross v, u
+  r = w / 2
+  P = (x, y) -> add tip, add(scale(u, x), scale(v, y))
+  disc = (x, y) ->
+    for j in [0...12]
+      t0 = 2 * Math.PI * j / 12
+      t1 = 2 * Math.PI * (j + 1) / 12
+      m.tri P(x, y), P(x + r * Math.cos(t0), y + r * Math.sin(t0)), P(x + r * Math.cos(t1), y + r * Math.sin(t1)),
+        nrm, nrm, nrm, col, 0, 3, 1
+    return
+  stroke = (x0, y0, x1, y1) ->                  # a line in the plane, w wide (ends: the discs)
+    l = Math.hypot(x1 - x0, y1 - y0) or 1
+    ox = -(y1 - y0) / l * r
+    oy = (x1 - x0) / l * r
+    m.tri P(x0 + ox, y0 + oy), P(x1 + ox, y1 + oy), P(x1 - ox, y1 - oy), nrm, nrm, nrm, col, 0, 3, 1
+    m.tri P(x0 + ox, y0 + oy), P(x1 - ox, y1 - oy), P(x0 - ox, y0 - oy), nrm, nrm, nrm, col, 0, 3, 1
+    disc x0, y0
+  stroke -L, 0, 0, 0
+  stroke -a, a, 0, 0
+  stroke -a, -a, 0, 0
+  disc 0, 0
+  return
 
 module.exports =
   # -- the air: arrows down through the paper, under it to the port, up both hoses, through both blowers, out ----------
@@ -40,16 +68,9 @@ module.exports =
     w = (s - P.cum[i - 1]) / ((P.cum[i] - P.cum[i - 1]) or 1)
     [add(a, scale(sub(b, a), w)), unit sub(b, a)]
 
-  airBuild: (m, view) ->                        # open chevrons, arms at 45 deg, gliding along the paths
-    return if @air < 0.01
+  airBuild: (m, view) ->                        # arrows (MDI's: round ends, round joins), gliding along the paths;
+    return if @air < 0.01                       # each one flat in its own plane, along the way it goes
     sz = Math.max(1, @cam.zoom / 70)             # readable in a wide view too
-    bar = (a, b, w) ->                          # a stroke from a to b, w wide, facing the camera
-      d = sub b, a
-      side = cross d, view
-      side = if length(side) < 1e-6 then perp(d) else unit(side)
-      side = scale side, w / 2
-      m.tri add(a, side), add(b, side), sub(b, side), view, view, view, AIR, 0, 3, 1
-      m.tri add(a, side), sub(b, side), sub(a, side), view, view, view, AIR, 0, 3, 1
     for P in @paths[@airMode] or []
       n = Math.max 1, Math.floor(P.len / P.gap)
       for i in [0...n]
@@ -58,31 +79,50 @@ module.exports =
         k = @air * f * f * (3 - 2 * f)
         continue if k < 0.05
         [p, tg] = @along P, s
-        side = cross tg, view
-        side = if length(side) < 1e-3 then perp(tg) else unit(side)
-        a = 3.4 * k * sz                        # arm length along each axis: 45 deg
-        tip = add p, scale(tg, a / 2)
-        for sgn in [1, -1]
-          end = add sub(tip, scale(tg, a)), scale(side, sgn * a)
-          bar end, tip, 0.8 * sz * Math.max(k, 0.4)
+        L = 5.2 * k * sz                        # the shaft; the head's arms 45 deg back from the tip
+        arrow m, add(p, scale(tg, L / 2)), tg, view, L, 0.42 * L, 0.85 * sz * Math.max(k, 0.4), AIR
     return
 
-  # -- the tool camera: its LEDs light up, its field on the paper, a crosshair finds the cross it is aimed at -------
-  lampBuild: (clear, marks) ->
+  # -- the tool camera: its four LEDs light the paper; the camera only looks: its field (thin lines from the lens to
+  # its corners on the paper), a crosshair that finds the cross it is aimed at
+  lightBuild: (light) ->                        # each LED: a cone of light down to a pool on the paper, its own glow
+    z = @paperZ + PAPER_T + (if @cladOn then CLAD_TOP else 0) + 0.06
+    k = @lamp
+    dark = [0, 0, 0]
+    up = [0, 0, 1]
+    for p in @ledsNow()
+      r = 0.6 * (p[2] - z)                      # the pool: wide (120 deg LEDs), soft
+      pool = (Math.round(v * 0.32 * k) for v in LIGHT)
+      glowFan light, [p[0], p[1], z], up, r, pool, 24
+      side = (Math.round(v * 0.16 * k) for v in LIGHT)
+      n = 16
+      for i in [0...n]                          # the cone: bright at the LED, nothing at the paper
+        a0 = 2 * Math.PI * i / n
+        a1 = 2 * Math.PI * (i + 1) / n
+        A = [p[0] + 0.8 * Math.cos(a0), p[1] + 0.8 * Math.sin(a0), p[2]]
+        B = [p[0] + 0.8 * Math.cos(a1), p[1] + 0.8 * Math.sin(a1), p[2]]
+        C = [p[0] + r * Math.cos(a1), p[1] + r * Math.sin(a1), z]
+        D = [p[0] + r * Math.cos(a0), p[1] + r * Math.sin(a0), z]
+        light.triC A, B, C, up, side, side, dark, 0, 0, 1
+        light.triC A, C, D, up, side, dark, dark, 0, 0, 1
+      glowFan light, sub(p, [0, 0, 0.15]), [0, 0, -1], 2.4, (Math.round(v * k) for v in LIGHT), 12
+    return
+
+  lampBuild: (marks, view) ->
     return if @lamp < 0.01
     l = @lensNow()
     z = @paperZ + PAPER_T + 0.06
     h = 11
-    n = [0, 0, 1]
     foot = ([l[0] + u * h, l[1] + v * h, z] for [u, v] in [[-1, -1], [1, -1], [1, 1], [-1, 1]])
-    top = ([l[0] + u * 1.4, l[1] + v * 1.4, l[2]] for [u, v] in [[-1, -1], [1, -1], [1, 1], [-1, 1]])
-    for i in [0...4]
-      j = (i + 1) % 4
-      clear.tri top[i], top[j], foot[j], n, n, n, LIGHT, 0, 0, 1
-      clear.tri top[i], foot[j], foot[i], n, n, n, LIGHT, 0, 0, 1
-    clear.tri foot[0], foot[1], foot[2], n, n, n, LIGHT, 0, 0, 1
-    clear.tri foot[0], foot[2], foot[3], n, n, n, LIGHT, 0, 0, 1
     col = if @lock > 0.5 then [60, 196, 104] else [250, 160, 36]
+    lens = add l, [0, 0, -0.2]
+    for f in foot                               # what the camera sees: lines from its lens to the field's corners
+      d = sub f, lens
+      s = cross d, view
+      s = if length(s) < 1e-6 then perp(d) else unit(s)
+      s = scale s, 0.09
+      marks.tri add(lens, s), add(f, s), sub(f, s), view, view, view, col, 0, 3, 1
+      marks.tri add(lens, s), sub(f, s), sub(lens, s), view, view, view, col, 0, 3, 1
     for i in [0...4]                            # the field's corners
       a = foot[i]
       for b in [foot[(i + 1) % 4], foot[(i + 3) % 4]]
@@ -147,18 +187,17 @@ module.exports =
         toon.alpha 1
         toon.draw @dyn.air
       if @lamp > 0.01
-        clear = new Mesh
         marks = new Mesh
-        glow = new Mesh
-        @lampBuild clear, marks
-        glowFan glow, add(@lensNow(), [0, 0, -0.3]), [0, 0, 1], 4.5, (Math.round(x * @lamp) for x in LIGHT), 12
-        toon.alpha 0.16 * @lamp
-        toon.draw @dyn.clear.set(clear)
+        light = new Mesh
+        @lampBuild marks, toon.dir
+        @lightBuild light
+        toon.blend true                         # the LEDs' light, added
+        toon.alpha 1
+        toon.draw @dyn.glow.set(light)
+        toon.blend false
         toon.alpha @lamp
         toon.draw @dyn.marks.set(marks)
-        toon.blend true
         toon.alpha 1
-        toon.draw @dyn.glow.set(glow)
       if @cell > 0.01
         toon.blend false
         touch = new Mesh

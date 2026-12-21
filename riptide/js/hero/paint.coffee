@@ -24,11 +24,13 @@ FILLS = [                                       # engravings filled with paint: 
   [/Vacuum fan box lid/, MARK, 1.0]
 ]
 INKS = [[/Micron.*red/i, [196, 44, 44]], [/STABILO.*blue/i, [40, 66, 168]], [/Posca.*teal/i, [20, 132, 130]],
-        [/STAEDTLER.*green/i, [36, 136, 70]]]
+        [/STAEDTLER.*green/i, [36, 136, 70]], [/^Docked: Tool 42:/, [26, 26, 30]],   # 42: the black marker (pcb)
+        [/Cutter/, [62, 44, 26]]]                 # the knife: its cut, a dark line in the Kapton
 GHOST = /^(plot-toolch-base|plot-rotor-cover)$/
 ALU = [196, 199, 206]
 NICKEL = [164, 168, 176]                        # nickel-plated magnets
 PAPER = [236, 231, 216]                         # a warm card stock, not page white
+CLAD_TOP = 0.835                                # a copper clad's face over what it lies on (FR4 0.8 + copper)
 PAPER_T = 0.12                                  # the sheet's thickness on the bed, mm (and its depth bias wins over the bed)
 AIR = [64, 148, 236]
 LIGHT = [255, 244, 210]                         # the tool camera's LEDs
@@ -42,6 +44,33 @@ RIBBON = [176, 178, 184]                        # the chain's cables: 10-way rib
 RIBBON_RED = [196, 52, 48]
 CAT6 = [222, 224, 226]
 USBC = [34, 34, 38]
+# the tool camera's boards (camera_board_fc.py's colours): bare FR4, the clad's copper, etched copper, the parts
+FR4 = [204, 199, 133]
+CLAD_CU = [226, 150, 92]                        # a fresh clad, sanded: lighter than the etched traces
+COPPER = [206, 118, 52]
+RESIST = [26, 26, 30]                           # the marker's ink (Lumocolor permanent, black)
+TIN = [199, 199, 204]
+CHIP = [22, 22, 25]
+LED_BODY = [242, 242, 235]
+PHOSPHOR = [250, 209, 77]
+CAP = [184, 148, 102]
+FERRITE = [64, 64, 69]
+ZERO_PCB = [30, 36, 54]                         # the RP2350-Zero
+LENS = [38, 52, 115]
+SPOT = [146, 104, 232]                          # what the film points at (the camera tip): the page's violet
+KAPTON = [214, 138, 34]                         # polyimide tape, amber, see-through
+BLADE_OFF = 0.5                                 # mm the knife's point trails its axis (knife.weigh's tip)
+BLADE_DOWN = 0                                  # mm the blade's point below its shank's lowest (the CAD has it)
+TAPE = [230, 216, 168]                          # masking tape (the clad held to the sheet)
+# the load cell: its strain gauges (BF350: polyimide backing, a foil grid, two tabs), lit by the strain they feel
+GAUGE = [150, 84, 30]
+FOIL = [222, 170, 96]
+TENSION = [255, 138, 40]                        # stretched (CELL's warm)
+BEND = [72, 132, 255]                           # the cell while it bends
+SQUEEZE = [96, 150, 255]                        # compressed
+LIT_PX = {touch: [0x91, 0x3A, 0x1B], idle: [0x13, 0x9, 0x5]}   # LIT's status pixel (limn_lit.py LED_TOUCH, LED_IDLE)
 
 module.exports = {GREEN, STEEL, LAVA, WHITE, MARK, KEEP, NOT_PLASTIC, PAINT, FILLS, INKS, GHOST, ALU, NICKEL, PAPER,
-  PAPER_T, AIR, LIGHT, CELL, EXTRA_ID, CHROME, LED_ON, SWITCH, ROCKER, RIBBON, RIBBON_RED, CAT6, USBC}
+  PAPER_T, AIR, LIGHT, CELL, EXTRA_ID, CHROME, LED_ON, SWITCH, ROCKER, RIBBON, RIBBON_RED, CAT6, USBC, FR4, CLAD_CU, COPPER,
+  RESIST, TIN, CHIP, LED_BODY, PHOSPHOR, CAP, FERRITE, ZERO_PCB, LENS, SPOT, CLAD_TOP, KAPTON, GAUGE, FOIL, TENSION,
+  SQUEEZE, LIT_PX, BLADE_OFF, BLADE_DOWN, BEND, TAPE}

@@ -1,7 +1,7 @@
 # ink: the pen's line on the paper, in fixed buffers; new segments are written in place. Methods of Hero.
 
 {IDENT} = require 'vec'
-{PAPER_T} = require 'paint'
+{PAPER_T, CLAD_TOP} = require 'paint'
 
 LINE_CAP = 20000                                # segments kept on the paper
 
@@ -30,8 +30,11 @@ module.exports =
   segment: (a, b) ->                            # one quad on the paper from a to b
     L = @line
     return if L.n >= LINE_CAP
-    z = @paperZ + PAPER_T + 0.04
-    w = 0.6                                     # half-width, mm: bolder than a pen, it reads at hero size
+    z = @paperZ + PAPER_T + 0.04 + (if @cladOn then CLAD_TOP else 0)   # on the clad, if there is one
+    z += 0.08 if @cladOn and @kapton > 0        # and on the Kapton
+    w = if @carried?.knife then 0.05 else if @cladOn then 0.2 else 0.6   # half-width, mm: pens bolder than they are
+                                                # (it reads at hero size); the marker on copper as it is, its lines
+                                                # meet; the knife's cut a hairline
     dx = b[0] - a[0]
     dy = b[1] - a[1]
     l = Math.hypot(dx, dy) or 1
@@ -56,14 +59,15 @@ module.exports =
       @segment p, [p[0] + 0.05 * Math.cos(a), p[1] + 0.05 * Math.sin(a)]
     return
 
-  trace: ->                                     # the pen's line on the paper
+  trace: ->                                     # the pen's line on the paper (a time-lapse lays its own)
+    return if @lapsing
     down = @penIsDown()
     unless down
       @line.pts.push null if @line.pts.length and @line.pts[@line.pts.length - 1]
       return
-    p = @tip()
+    p = if @carried.knife then @bladeFollow() else @tip()   # the knife cuts where its point is dragged
     k = @ledOf()
-    @ledArt?.set @ink, k * 3 if k >= 0
+    @ledArt?.set @ink, k * 3 if k >= 0 and not @carried.knife
     last = @line.pts[@line.pts.length - 1]
     @dot p unless last                          # where the pen comes down it leaves a dot (a touch leaves only that)
     return if last and (p[0] - last[0]) ** 2 + (p[1] - last[1]) ** 2 < 0.25

@@ -133,6 +133,7 @@ module.exports =
   kSpeed: K_V
   soundOn: (ctx) ->
     @snd = new Sound ctx, {volume: VOLUME * (@volume ? 0.6)}
+    ctx.suspend?() if @runs is false and not (ctx instanceof OfflineAudioContext)   # (paused: silent till it plays)
     @voices =
       A: @snd.stepper()
       B: @snd.stepper()
@@ -145,6 +146,12 @@ module.exports =
   setVolume: (v) ->                             # the visitor's level, 0..1
     @volume = v
     @snd?.out.gain.setTargetAtTime VOLUME * v, @snd.ctx.currentTime, 0.05
+
+  running: (going) ->                              # the player: frames come (or not); the sound with them
+    @runs = going
+    c = @snd?.ctx
+    return unless c and not (c instanceof OfflineAudioContext)
+    if going then c.resume?() else c.suspend?()
 
   soundOff: ->
     @snd?.ctx.close?() unless @snd?.ctx instanceof OfflineAudioContext

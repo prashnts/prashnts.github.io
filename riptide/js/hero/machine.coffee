@@ -6,7 +6,8 @@
 {Reader, Sink, decodePart, mainColour, partBox} = require 'cadstream'
 {Toon} = require 'toon'
 {Film} = require 'film'
-{GREEN, STEEL, KEEP, NOT_PLASTIC, PAINT, FILLS, INKS, GHOST, CELL, EXTRA_ID, PAPER_T} = require 'paint'
+{GREEN, STEEL, KEEP, NOT_PLASTIC, PAINT, FILLS, INKS, GHOST, CELL, EXTRA_ID, PAPER_T, CLAD_TOP,
+ BLADE_DOWN, BEND} = require 'paint'
 
 SWITCH_LIFT = 22 * Math.PI / 180                # K's switch lever, up on the rack (its proven climb, 12-12)
 PACE = 0.65                                     # film seconds per real second for the steps timed by hand (camera,
@@ -14,6 +15,7 @@ PACE = 0.65                                     # film seconds per real second f
                                                 # are real seconds * pace)
 # the player's levels, best first (ss 0: 2 unless high-DPI); it starts at START and goes up (a phone's 3x screen,
 # sharp) or down by how fast frames come
+LED_TIP = 1.6                                   # mm: the dock LED bar's raised tips (the light pipes)
 QUALITY = [{dpr: 3, ss: 0}, {dpr: 2, ss: 0}, {dpr: 2, ss: 1}, {dpr: 1.5, ss: 1}, {dpr: 1, ss: 1}, {dpr: 0.75, ss: 1}]
 START = 1
 
@@ -33,11 +35,14 @@ class Hero
     @pose = @meta.pose
     @machine = {X: @pose.X, Y: @pose.Y, Z: @pose.Z}
     @k = 0                                      # the K rack's travel, mm
+    @mod = @top242 = 1                          # the head as it is now (the first chapter starts before the camera)
+    @top21 = @coverSee = @cladOn = 0
     @parts()
     @lineInit()
     @toon = new Toon @gl, probe: @probing
     @setup()
     @hat() unless @probing
+    @pcbInit opts.pcb                           # the first chapter's boards (camboard.json), if loaded
     @s = @meshes = null                         # all on the GPU now: the stream and the CPU's triangles can go
     @ghost = 0
     @highlight = -1
@@ -107,6 +112,7 @@ class Hero
     ss = q.ss or (if dpr >= 2 then 1 else 2)    # high-DPI screens are sharp enough as they are
     ss = 1 if @cw * @ch * 4 > 9e6
     @toon.resize @cw, @ch, ss
+    @toon.grainPx = 1                           # a grain a pixel (the device's, at full quality)
     @player?.poke()
 
   # -- a frame ---------------------------------------------------------------------------------------------------------
@@ -118,8 +124,8 @@ class Hero
       t = @slot?[k]
       c = if t then t.ink.map((v) -> Math.min(1, v / 255 * 1.4 + 0.15)) else [0.08, 0.09, 0.1]
       toon.lamps.set c, k * 3
-    toon.hi = if @cell > 0.01 and @cellPart >= 0    # the load cell, warm while it feels the pen
-      {part: @cellPart, col: CELL.map((v) -> v / 255), amt: 0.75 * @cell}
+    toon.hi = if (f = @flexNow?() or 0) > 0.01 and @cellPart >= 0   # the load cell, blue while it bends
+      {part: @cellPart, col: BEND.map((v) -> v / 255), amt: 0.5 * f}
     else
       {part: @highlight, col: [1, 0.85, 0.3], amt: 0.45}
     w = @world                                  # the ground shadow: an ellipse under the machine
@@ -129,23 +135,48 @@ class Hero
 
   scene: (toon, T) ->
     ghosting = @ghost > 0.01 and not @probing
-    wave = if @probing or @sucked then null else @waveBuild(1 - (@vac or 0))   # the sheet till the vacuum takes it
+    wave = if @probing or @sucked or @cladOn then null else @waveBuild(1 - Math.max(@vac or 0, @flat or 0))   # the
+                                                # sheet till the vacuum takes it (before the vacuum, the frame
+                                                # presses it); with a clad taped in it, it hangs flat
+    seeing = @seeing()
+    flexing = @flexNow() > 0.002
     for g in @groups when not ((ghosting or @hideGhost) and g.name is 'ghost') and not g.name.startsWith('see:')
       continue if wave and g.name is 'paper'
+      continue if flexing and g.name is 'cell'   # drawn bent instead (cell.coffee)
+      continue if g.name of seeing
       toon.draw g.draw, T[g.name] or IDENT
     toon.draw wave, T.paper if wave
-    toon.draw @ffcBuild(), T.Y if @ffc
-    toon.draw cb if (cb = @cablesBuild())
-    toon.draw @hatDraw if @hatDraw
+    @pcbDraw toon, T unless @probing
+    @cellDraw toon, T unless @probing
+    unless @cellSolo > 0.5                      # (gone with the rest when the load cell is shown alone)
+      toon.draw @ffcBuild(), T.Y if @ffc
+      toon.draw cb if (cb = @cablesBuild())
+      toon.draw @hatDraw if @hatDraw
     @inkDraw toon, T
     @overlays toon unless @probing
-    clear = (g for g in @groups when (ghosting and g.name is 'ghost') or g.name.startsWith('see:'))
-    if clear.length and not @hideGhost          # see-through bodies: colour only, no outlines
-      toon.clear =>
-        for g in clear
-          toon.alpha (if g.name is 'ghost' then 1 - @ghost else 0.28)
-          toon.draw g.draw, T[g.name]
+    clear = (g for g in @groups when (ghosting and g.name is 'ghost') or g.name.startsWith('see:') or
+      seeing[g.name] > 0.01)
+    return if @hideGhost
+    toon.clear =>                               # see-through bodies: colour only, no outlines
+      for g in clear
+        toon.alpha (if g.name is 'ghost' then 1 - @ghost else seeing[g.name] ? 0.28)
+        toon.draw g.draw, T[g.name]
+      @pcbClear toon, T
+      @cellClear toon, T
     return
+
+  seeing: ->                                    # groups drawn see-through now (and how much), or not at all (0)
+    s = {}
+    s.camY = @mod if @mod < 0.999
+    s.top21 = 0.9 * @top21 if @top21 < 0.999
+    if @top242 < 0.999 then s.top242 = 0.9 * @top242
+    else if @coverSee > 0.01 then s.top242 = 1 - 0.78 * @coverSee
+    s.bumper = 1 - 0.8 * @bumperSee if @bumperSee > 0.01
+    if @cellSolo > 0.01                         # the load cell alone: all else fades away (the pen on the head and
+      a = 1 - @cellSolo                         # the sheet stay, the pen see-through)
+      s[g.name] = Math.min(s[g.name] ? 1, a) for g in @groups when g.name not in ['cell', 'paper']
+      s[@carried.name] = 1 - 0.7 * @cellSolo if @carried
+    s
 
   # -- tooling (tools/probe.py): every record seen in these views, with its most pixels in any one view -------------
   probe: (views) ->
@@ -185,16 +216,23 @@ class Hero
       when /fan 1 \(bed\) - Impeller/.test p.n then 'fan:1'
       when /fan 2 \(exhaust\) - Impeller/.test p.n then 'fan:2'
       when /Limn-A5-Paper-Frame-Base/.test(p.p) then 'a5'          # the frame and its pogo connector, one piece
+      when /Ref - Camera main board/.test p.p then null        # the user's ref boxes: drawn as the real board (pcb)
+      when /limn-head-camera-v1 -- mod/.test(p.p) and /^Stage Y/.test(label) then 'camY'   # the camera's mod: tray,
+      when /Head top cover \(calque 1\)/.test p.p then 'top242'                           # mount, clamps; today's top
+      when /Head top \(limn 2\.1\)/.test p.p then 'top21'                                  # the top before the camera
+      when /^Limn-Bumper-Middle/.test p.n then 'bumper'   # over LIT: see-through when the load cell's chapter shows it
       when /^Chain link/.test label then (if @meta.joints?.chain then 'chain:' + p.n else null)
       when /^Stage X/.test label then 'X'
       when /^Stage Y/.test label then 'Y'
       when /^Stage Z/.test(label) and /micro-limit-sw-inline v3/.test(p.p) and /^nub/.test(p.n) then 'kswitch'
+      when /^Stage Z/.test(label) and /^PrintedCell$/.test(p.n) then 'cell'   # the load cell: drawn bent (cell.coffee)
       when /^Stage Z/.test label then (if GHOST.test(p.n) then 'ghost' else 'Z')
       when /^Key/.test label then 'key'
       when /^K rack/.test label then 'rack'
       when /^Pogo/.test label then 'Z'
       when /^Z lead screw/.test label then 'screw'
       when /^NFC/.test label then 'nfc'
+      when /Cutter/.test(label) and /^Cutter Tool v003$/.test(p.n) then 'blade'   # the knife's blade: it turns
       when /^(Tool on the head|Docked: )/.test label then 'tool:' + label
       else 'frame'
 
@@ -248,8 +286,9 @@ class Hero
         t = sink.t
         for j in [0...t.length] by 6
           f = fx
-          if fx is 'slot'                       # which slot's LED: the nearest dock item along the dock
-            f = 2 + @slotAt add(t[j], t[j + 1])
+          if fx is 'slot'                       # which slot's LED: the nearest dock item along the dock; only the
+            hi = Math.max t[j][2], t[j + 1][2], t[j + 2][2]   # printed bar's raised tips light up
+            f = if hi > top - LED_TIP then 2 + @slotAt(add(t[j], t[j + 1])) else 0
           mesh.tri t[j], t[j + 1], t[j + 2], t[j + 3], t[j + 4], t[j + 5], col, id, bias, f
         return
       if fx is 'slot' and not @slotsAlong
@@ -285,7 +324,10 @@ class Hero
   setup: ->
     gl = @gl
     @findDock() unless @dock
+    @markerPrep @meshes                         # tool 42: the black marker
+    @bladeFind @meshes.blade                    # where the knife's point is on its blade
     @groups = ({name, draw: upload(gl, m)} for name, m of @meshes)
+    @flexInit @meshes.cell unless @probing      # the load cell's mesh, kept to be bent
     J = @meta.joints or {}
     @keyAt = J.key?[0]
     @keyDir = J.key?[1]
@@ -327,10 +369,15 @@ class Hero
       for [re, c] in INKS when re.test names
         ink = c
       tip = null
+      knife = /Cutter/.test label
+      low = null
       if pens.length
         low = pens.reduce (a, b) -> if b[0][2] < a[0][2] then b else a
-        tip = [(low[0][0] + low[1][0]) / 2, (low[0][1] + low[1][1]) / 2, low[0][2]]
-      tool = {name, label, ink, carried: /^Tool on the head/.test(label), at: [0, 0, 0], rel: [0, 0, 0], tip,
+      else if knife                             # the knife: its blade (its own group, it turns), its point the tip
+        low = partBox (q for q in @meta.parts when /^Cutter Tool v003$/.test q.n)[0]
+      if low
+        tip = [(low[0][0] + low[1][0]) / 2, (low[0][1] + low[1][1]) / 2, low[0][2] - (if knife then BLADE_DOWN else 0)]
+      tool = {name, label, ink, carried: /^Tool on the head/.test(label), at: [0, 0, 0], rel: [0, 0, 0], tip, knife,
               th7: holder.length > 0, holder: (if holder.length then centre(union holder) else centre(@boxes[name]))}
       tool.tip = @meta.tip if tool.carried and @meta.tip
       @tools.push tool
@@ -387,6 +434,10 @@ class Hero
     o = @offsets()
     T = {frame: IDENT, X: M4.translate(o.X), Y: M4.translate(o.Y), Z: M4.translate(o.Z), hat: IDENT}
     T.ghost = T.Z
+    T.cell = T.Z
+    T.camY = T.Y
+    T.top21 = M4.translate add(o.Y, [0, 0, 40 * (1 - (@top21 ? 1))])     # lifted off
+    T.top242 = M4.translate add(o.Y, [0, 0, 40 * (1 - (@top242 ? 1))])   # set down
     T.rack = M4.translate add(o.Z, scale(@rackDir, @k))
     # K's switch: its lever (the nub) tips up about its top end where the rack holds it (story's kLift)
     b = @boxes.kswitch
@@ -406,6 +457,7 @@ class Hero
     for t in @tools
       t.at = add(o.Z, t.rel) if t.carried
       T[t.name] = M4.translate t.at
+    T.blade = @bladeMatrix T
     if @chain                                   # each link turned about z and moved onto its new pins
       pins = @chainShape o.Y
       P = @chain.P
@@ -447,6 +499,10 @@ class Hero
 
   lensNow: -> add @lens0, @offsets().Y
 
+  lensOff: ->                                   # the tool camera against the first pen's tip, in X and Y
+    d = sub @lens0, (@meta.tip or @carried.tip)
+    {X: dot(d, @axes.X), Y: dot(d, @axes.Y)}
+
   pick: (k) ->
     t = @slot[k]
     return unless t
@@ -471,7 +527,7 @@ class Hero
   zFor: (h) ->                                  # the head's Z that holds the carried pen's tip h mm over the paper
     t = @carried
     return @machine.Z unless t?.tip
-    @pose.Z + (@paperZ + PAPER_T + h) - (t.tip[2] + t.rel[2])
+    @pose.Z + (@paperZ + PAPER_T + (if @cladOn then CLAD_TOP else 0) + h) - (t.tip[2] + t.rel[2])
 
   penIsDown: -> @carried?.tip? and @machine.Z <= @zFor(0) + 0.01
 
@@ -497,13 +553,20 @@ class Hero
     switch
       when look is 'machine' then return @world
       when look is 'head'
-        for n in ['Z', 'ghost', 'key', 'rack'] when @boxes[n]
+        for n in ['Z', 'ghost', 'key', 'rack', 'cell'] when @boxes[n]
           grow @boxes[n], T[n] or IDENT
       when look is 'slot'
         c = @dock[@focusSlot ? 0]
         return [sub(c, [30, 30, 25]), add(c, [30, 30, 45])]
       when look is 'sheet'                      # the sheet on the bed, and the pen's height over it
         return [sub(@paperAt, [108, 76, 0]), add(@paperAt, [108, 76, 36])]
+      when look is 'clad' then return @pcbBox 'clad'
+      when look is 'tip' then return @pcbBox 'tip'
+      when look is 'knife'                      # the knife's point on the clad, close
+        t = @carried
+        p = (if t?.knife then @bladeFollow() else null) or @tip() or @lensNow()
+        return [[p[0] - 9, p[1] - 9, p[2]], [p[0] + 9, p[1] + 9, p[2] + 9]]
+      when look in ['cell', 'lit', 'cell+lit'] then return @cellBox look
       when look is 'touch'                      # the pen's tip on the paper and the head above it, up to the cell
         p = @tip() or @lensNow()
         return [[p[0] - 24, p[1] - 24, @paperZ], [p[0] + 24, p[1] + 24, p[2] + 62]]
@@ -542,7 +605,7 @@ Object.defineProperties Hero::,                 # where the film is (tools read 
   shot: get: -> @film.shot
   stepAt: get: -> @film.stepAt
 
-for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink', 'sounds']
+for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink', 'sounds', 'pcb', 'cell']
   Object.assign Hero::, require(name)
 
 module.exports = {Hero}

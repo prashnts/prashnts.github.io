@@ -1,6 +1,6 @@
 # the limn hero on a page (riptide/js/hero/ -> js/hero.js):
 #
-#   <div class="limn-hero" data-model="/etc/limn-hero/limn242c" data-poster="/etc/limn-hero/poster.webp"
+#   <div class="limn-hero" data-model="/etc/limn-hero/limn242b" data-poster="/etc/limn-hero/poster.webp"
 #        data-alt="limn, a pen plotter, drawing a card"></div>   (data-autoplay="false": starts on a still)
 #
 # The machine is built from its CAD (/models/cad/limn/hero: hero_fc.py, merge, probe, cull) and plays a film. A browser
@@ -29,10 +29,13 @@ load = (el) ->
     [re, hex, how] = m.split '~'
     [new RegExp(re), [parseInt(hex[0..1], 16), parseInt(hex[2..3], 16), parseInt(hex[4..5], 16)], how is 'see']
   opts = {probe: q.has('probe'), marks, see: (if q.get('see') then new RegExp(q.get 'see'))}
+  # the first chapter's boards (the camera board, from limn's KiCad): without them the film is the card alone
+  pcb = if el.dataset.pcb and not opts.probe then fetch(el.dataset.pcb).then((r) -> r.json()).catch(-> null) else null
   meta = await (await fetch base + '.json').json()
   res = await fetch base + '.bin'
   buf = await new Response(res.body.pipeThrough(new DecompressionStream 'gzip')).arrayBuffer()
   t = performance.now()
+  opts.pcb = await pcb
   hero = new Hero el, meta, new Int16Array(buf), opts
   el.dataset.built = Math.round(performance.now() - t)
   window.limnHero = hero
@@ -48,7 +51,7 @@ load = (el) ->
     hero.shown true
     el.dataset.ready = 1
     return
-  hero.orbit = new Orbit hero.canvas, {free: true}   # the page's model has every side (limn242a, not culled)
+  hero.orbit = new Orbit hero.canvas, {free: true}   # the page's model has every side (limn242b, not culled)
   hero.player = new Player el, hero, {autoplay: el.dataset.autoplay isnt 'false'}
   hero.orbit.onMove = -> hero.player.poke()
   # the sound: off until asked (browsers start sound only from a click or a drag); 0 is off; ♪ toggles
@@ -71,6 +74,7 @@ load = (el) ->
     length: hero.filmLength()
     marks: hero.film.starts()
     labels: (s.label for s in hero.film.shots)
+    chapters: (c.t for c in hero.chapters())    # the track: the chapter playing
     pace: hero.pace
     left: 10 + 38 * hero.player.buttons + 92
     now: -> hero.clock
@@ -86,15 +90,37 @@ load = (el) ->
   else 'position: absolute; left: 14px; top: 12px; z-index: 1; ') + 'font: 11px/1.5 monospace; ' +
     'color: #333; background: rgba(255,255,255,0.8); border: 1px solid rgba(0,0,0,0.2); border-radius: 10px; ' +
     'padding: 3px 9px; opacity: 0; transition: opacity 0.6s; pointer-events: none'
+  # the chapters ("demos"), in the page's .hero-demos if it has one: each starts the film there; the one playing marked
+  demos = el.querySelector '.hero-demos'
+  if demos
+    chapters = hero.chapters()
+    demos.textContent = ''
+    links = for c in chapters
+      do (c) ->
+        a = document.createElement 'a'
+        a.href = '#' + c.name.replace /\s+/g, '-'
+        a.textContent = c.name
+        a.addEventListener 'click', (e) ->
+          e.preventDefault()
+          hero.seek c.t
+          hero.player.play true
+          hero.player.poke()
+        demos.appendChild a
+        a
+    demos.hidden = chapters.length < 2
   hero.onTick = ->
     scrub.update()
-    if hero.credit                              # 'name' or [name, second line, link]
-      c = [].concat hero.credit
+    if demos
+      now = hero.chapterNow()
+      a.classList.toggle 'on', a.textContent is now for a in links
+    if hero.credit or hero.caption              # a tune: 'name' or [name, second line, link]; a caption: plain
+      c = [].concat(hero.credit or hero.caption)
+      tune = !!hero.credit
       if credit.dataset.for isnt c[0]
         credit.dataset.for = c[0]
         credit.textContent = ''
         line = document.createElement(if c[2] then 'a' else 'span')
-        line.textContent = '♪ ' + c[0]
+        line.textContent = (if tune then '♪ ' else '') + c[0]
         if c[2]
           line.href = c[2]
           line.target = '_blank'
