@@ -266,7 +266,8 @@ module.exports =
 
   # -- the film's state ------------------------------------------------------------------------------------------------
   chapterState: (name) ->                       # each chapter's start: what exists by then
-    board = name is 'board'
+    board = name in ['board', 'cell']           # before the camera: pen touch (user: limn 2.1's top, as it was), the
+                                                # toolhead camera chapter
     @cladOn = 0                                 # (the 'clad' step: with the sheet that brings it)
     @gone = @coverSee = @spot = 0
     @lapsing = false

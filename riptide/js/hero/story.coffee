@@ -240,7 +240,7 @@ module.exports =
       {label: 'sheet out', cam: sheetCam, steps: [
         ['vac', 0, 0.8], ['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
     ]
-    # the camera board (pcb.coffee): before the camera. The camera and today's top go, limn 2.1's top is back; limn
+    # toolhead camera (pcb.coffee): before the camera, limn 2.1's top on the head (as in pen touch, before it); limn
     # draws the camera's board on a copper clad with the black marker (42), the clad is etched; Kapton over both
     # boards, the knife (44) cuts its windows in place (a drag knife: the blade turns to trail), the excess peeled
     # off; the boards are cut out, the parts go on; the main board into the head's top, the LED board and the camera
@@ -284,12 +284,10 @@ module.exports =
         ['a5', 1, 1.6], ['vac', 0, 0.8], ['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
     ]
     board = if not @pcbGl then [] else [
-      {label: 'before', chapter: 'toolhead camera', cam: {look: /Head top v3 - Tray|Top Cover \(limn 2\.1\)|Limn-Z42-Motor-Base/, yaw: 206, pitch: 50, fill: 0.6}, steps: [
-        ['wait', 0.4], ['rewind'], ['wait', 0.6]]}
       # the clad in a window cut in a sheet, its edges taped to it: it comes down with the sheet; no vacuum yet
       # then: the A5 frame holds the sheet flat
-      {label: 'clad', cam: sheetCam, steps: [
-        ['clad'], ['paper', 0, 2.0], ['wait', 0.6], ['a5', 0, 2.2, 'frame'], ['flat', 1, 0.3], ['wait', 0.3]]}
+      {label: 'clad', chapter: 'toolhead camera', cam: sheetCam, steps: [
+        ['chapter', 'board'], ['clad'], ['paper', 0, 2.0], ['wait', 0.6], ['a5', 0, 2.2, 'frame'], ['flat', 1, 0.3], ['wait', 0.3]]}
       {label: 'pick', cam: dockCam, steps: [['focus', 1]].concat paced(1 / 3, pickAt(s42, 1))}
       # G28, the bed mesh, a few strokes as limn makes them, then the rest as a time-lapse
       {label: 'plot', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92, sway: 4}, steps: homed.concat @pcbReal(), [
@@ -349,7 +347,7 @@ module.exports =
       {label: 'touch', cam: {look: 'touch', yaw: 64, pitch: 8, fill: 0.8}, steps: [
         ['cellSolo', 1, 0.6],
         ['move', {X: 40, Y: 30, pen: 6}], ['move', {pen: 1.2}], ['move', {pen: 0}, 1.1], ['cell', 1, 0.2], ['wait', 1.6]]}
-      {label: 'touch', cam: {look: 'lit', yaw: 150, pitch: 42, fill: 0.5}, steps: [
+      {label: 'touch', cam: {look: 'tip+lit', yaw: 150, pitch: 40, fill: 0.8}, steps: [
         ['cellSolo', 0, 0.4], ['bumperSee', 1, 0.3], ['wait', 1.5], ['cell', 0, 0.3], ['wait', 0.5],
         ['move', {pen: 2}], ['ghost', 0.86, 0.4], ['cellSee', 1, 0.3]]}
       {label: 'touch', cam: {look: 'cell+lit', yaw: 120, pitch: 34, fill: 0.86}, steps: [].concat(
@@ -423,7 +421,7 @@ module.exports =
     @runT = 0
     @lineClear()
     @ledArt?.fill 0
-    @chapterState 'card'
+    @chapterState 'cell'                        # (the film starts with pen touch)
 
   before: (t) ->
     @fanAngle += Math.max(0, t - (@runT or 0)) * 2 * Math.PI * 0.8 * @vac     # the blowers, slowed for the eye

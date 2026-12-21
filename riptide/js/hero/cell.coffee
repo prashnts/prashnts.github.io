@@ -46,20 +46,23 @@ module.exports =
 
   flexNow: -> Math.max (@cell or 0), (@press or 0)   # a touch, or a push to show it
 
-  flexAt: (x, z) ->                             # how far a point of the cell (model pose) rises now: a guided beam
-    f = @flexNow()                              # (3u^2 - 2u^3 along the window) between the fixed end and the free
-    return 0 if f < 1e-4                        # one
+  flexAt: (x, z) ->                             # how far a point of the cell (model pose) moves up now: a guided
+    f = @flexNow()                              # beam (3u^2 - 2u^3 along the window) between the fixed end and the
+    return 0 if f < 1e-4                        # free one. The pen stays on the paper, the toolchanger with it: Z
+                                                # goes on down, the fixed end (on the Z rider) with it (zDip)
     C = @cellParts()
     b3 = C.box[1][0]
     xa = b3 - WIN[0]
     xb = b3 - WIN[1]
     d = FLEX * f
-    return d if x >= xb
-    return 0 if x <= xa
+    return 0 if x >= xb
+    return -d if x <= xa
     h = z - C.box[0][2]
-    return 0 if 2.6 < h < 8.3 and x < b3 - TONGUE + 0.3   # the tongue
+    return -d if 2.6 < h < 8.3 and x < b3 - TONGUE + 0.3   # the tongue (from the fixed end)
     u = (x - xa) / (xb - xa)
-    d * u * u * (3 - 2 * u)
+    d * u * u * (3 - 2 * u) - d
+
+  zDip: -> FLEX * @flexNow()                    # mm the Z rider is drawn lower than the pen on the paper
 
   flexInit: (m) ->                              # the cell's triangles, all but their places uploaded once
     return unless m and @cellParts()
@@ -200,10 +203,14 @@ module.exports =
 
   touchGrams: -> PEAK_G * (@cell or 0)          # what LIT reads, g (relative: the cell reads 1.19x high)
 
-  cellBox: (look) ->                            # the cell (where the head is), LIT, or both
-    T = @transforms()
+  cellBox: (look) ->                            # the cell (where the head is), LIT, or both; or the pen on the paper
+    T = @transforms()                           # and LIT (tip+lit)
     C = @cellParts()
     lit = [sub(LIT_LED, [16, 16, 4]), add(LIT_LED, [16, 16, 8])]
+    if look is 'tip+lit' and (p = @tip())
+      tip = [sub(p, [10, 10, 2]), add(p, [10, 10, 26])]
+      return [[Math.min(tip[0][0], lit[0][0]), Math.min(tip[0][1], lit[0][1]), Math.min(tip[0][2], lit[0][2])],
+              [Math.max(tip[1][0], lit[1][0]), Math.max(tip[1][1], lit[1][1]), Math.max(tip[1][2], lit[1][2])]]
     return lit if look is 'lit' or not C
     o = [T.Z[12], T.Z[13], T.Z[14]]
     cell = [sub(add(C.box[0], o), [6, 6, 4]), add(add(C.box[1], o), [6, 6, 4])]

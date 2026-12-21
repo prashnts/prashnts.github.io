@@ -247,6 +247,7 @@ class Hero
       when /^Stage Y/.test label then 'Y'
       when /^Stage Z/.test(label) and /micro-limit-sw-inline v3/.test(p.p) and /^nub/.test(p.n) then 'kswitch'
       when /^Stage Z/.test(label) and /^PrintedCell$/.test(p.n) then 'cell'   # the load cell: drawn bent (cell.coffee)
+      when /^Stage Z/.test(label) and /Limn-Z-Axis-Rider-HS/.test(p.p) then 'Zfix'   # the rider: the cell's fixed end
       when /^Stage Z/.test label then (if GHOST.test(p.n) then 'ghost' else 'Z')
       when /^Key/.test label then 'key'
       when /^K rack/.test label then 'rack'
@@ -458,6 +459,7 @@ class Hero
     T = {frame: IDENT, X: M4.translate(o.X), Y: M4.translate(o.Y), Z: M4.translate(o.Z), hat: IDENT}
     T.ghost = T.Z
     T.cell = T.Z
+    T.Zfix = M4.translate add(o.Z, [0, 0, -@zDip()])   # a touch: Z goes on down past the pen (drawn bigger)
     up = (v) -> [0, 0, LIFT * (1 - smooth(v ? 1))]   # 1: in place, 0: up and away
     T.camY = M4.translate add(o.Y, up(@mod))    # the camera's parts (and its boards, pcb)
     T.top21 = M4.translate add(o.Y, up(@top21)) # limn 2.1's top
@@ -582,7 +584,7 @@ class Hero
     switch
       when look is 'machine' then return @world
       when look is 'head'
-        for n in ['Z', 'ghost', 'key', 'rack', 'cell'] when @boxes[n]
+        for n in ['Z', 'Zfix', 'ghost', 'key', 'rack', 'cell'] when @boxes[n]
           grow @boxes[n], T[n] or IDENT
       when look is 'slot'
         c = @dock[@focusSlot ? 0]
@@ -598,7 +600,7 @@ class Hero
         t = @carried
         p = (if t?.knife then @bladeFollow() else null) or @tip() or @lensNow()
         return [[p[0] - 9, p[1] - 9, p[2]], [p[0] + 9, p[1] + 9, p[2] + 9]]
-      when look in ['cell', 'lit', 'cell+lit'] then return @cellBox look
+      when look in ['cell', 'lit', 'cell+lit', 'tip+lit'] then return @cellBox look
       when look is 'touch'                      # the pen's tip on the paper and the head above it, up to the cell
         p = @tip() or @lensNow()
         return [[p[0] - 24, p[1] - 24, @paperZ], [p[0] + 24, p[1] + 24, p[2] + 62]]
