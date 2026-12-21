@@ -16,6 +16,8 @@ SIDE_DEPTH = 0.4                                # PROBE_XY runs this far under t
 EDGE = 0.4                                      # the 45 deg edge meets the rim this far ahead of the point
 REACH = 1.6                                     # mm a side probe runs from its start to the rim
 LAPSE = 4                                       # the last three rims: their probes 4x faster than limn's
+PEN_R = 0.3                                     # a pen's nib meets a rim this far from its tip's middle (pens.toml:
+                                                # the Stabilo's tip 0.3)
 FOUND = [60, 196, 104]                          # the camera's found green
 
 module.exports =
@@ -40,23 +42,24 @@ module.exports =
   stripBox: -> [[SQUARE[0] - 8, SQUARE[1] - 8, TOP - 2.2], [SQUARE[0] + 8, SQUARE[1] + 8, TOP + 9]]
 
   # the steps: a top touch beside the square, then each rim (+X, -X, +Y, -Y): from 1.6 short of it, out until the
-  # cell feels it. The tip of a move is the CAD's point, the blade trails the axis BLADE_OFF: the axis stops
-  # HALF + BLADE_OFF - EDGE from the middle
-  stripSteps: (rest) ->
+  # cell feels it. The knife: the tip of a move is the CAD's point, the blade trails the axis BLADE_OFF: the axis
+  # stops HALF + BLADE_OFF - EDGE from the middle; a pen: its nib's middle PEN_R short of the rim. quick: every rim
+  # as a time-lapse (the first one shown in real time before)
+  stripSteps: (rest, knife = true, quick = false) ->
     s = @stripSquare()
     B = @bladeCAD
     a = if B then B.angle else 0
-    o = if B then BLADE_OFF else 0              # (the model's knife: its blade's point off the axis)
+    o = if knife and B then BLADE_OFF else 0    # (the model's knife: its blade's point off the axis)
     cad =                                       # the CAD's point against the axis, in the sheet's axes
       X: o * (Math.cos(a) * @axes.X[0] + Math.sin(a) * @axes.X[1])
       Y: o * (Math.cos(a) * @axes.Y[0] + Math.sin(a) * @axes.Y[1])
     at = (u, r) -> {X: s.X + u[0] * r + cad.X, Y: s.Y + u[1] * r + cad.Y}
-    stop = HALF + o - EDGE
+    stop = if knife then HALF + o - EDGE else HALF - PEN_R
     spot = at [0, 1], 5.5                       # the top touch: on the wall between A and B (3 mm, 11 apart)
     steps = [['move', Object.assign(spot, {top: 3})], ['move', {top: 0}, {F: 2}], ['cell', 1, 0.12], rest(0.25),
              ['cell', 0, 0.2], ['move', {top: 1}, {F: 5}]]
     for u, i in [[1, 0], [-1, 0], [0, 1], [0, -1]]
-      fast = i > 0
+      fast = quick or i > 0
       steps = steps.concat [
         ['move', Object.assign(at(u, stop - REACH), {top: 1})], ['move', {top: -SIDE_DEPTH}, {F: 5}],
         ['move', Object.assign(at(u, stop), {top: -SIDE_DEPTH}),

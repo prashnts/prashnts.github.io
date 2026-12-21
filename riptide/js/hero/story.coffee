@@ -241,10 +241,10 @@ module.exports =
         ['vac', 0, 0.8], ['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
     ]
     # toolhead camera (pcb.coffee): before the camera, limn 2.1's top on the head (as in pen touch, before it); limn
-    # draws the camera's board on a copper clad with the black marker (42), the clad is etched; Kapton over both
-    # boards, the knife (44) cuts its windows in place (a drag knife: the blade turns to trail), the excess peeled
-    # off; the boards are cut out, the parts go on; the main board into the head's top, the LED board and the camera
-    # tip under the carriage
+    # draws the camera's board on a copper clad with the black marker (42, its XY by the strip: no camera yet), the
+    # clad is etched; Kapton over both boards, the knife (44) cuts its windows in place (a drag knife: the blade turns
+    # to trail), the excess peeled off; the boards are cut out, the parts go on; the main board into the head's top,
+    # the LED board and the camera tip under the carriage
     first = @firstCut?()
     knifeAt = if first then @knifePath(first) else null
     # the aligned plot (mapplot.coffee): a sheet with a map printed on it; on a screen over the film, Scan: the tool
@@ -288,9 +288,11 @@ module.exports =
       # then: the A5 frame holds the sheet flat
       {label: 'clad', chapter: 'toolhead camera', cam: sheetCam, steps: [
         ['chapter', 'board'], ['clad'], ['paper', 0, 2.0], ['wait', 0.6], ['a5', 0, 2.2, 'frame'], ['flat', 1, 0.3], ['wait', 0.3]]}
-      {label: 'pick', cam: dockCam, steps: [['focus', 1]].concat paced(1 / 3, pickAt(s42, 1))}
-      # G28, the bed mesh, a few strokes as limn makes them, then the rest as a time-lapse
-      {label: 'plot', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92, sway: 4}, steps: homed.concat @pcbReal(), [
+      {label: 'pick', cam: dockCam, steps: [['focus', 1]].concat paced(1 / 3, pickAt(s42, 1).concat homed)}
+      # no camera on the head yet: the marker's XY by the strip on the A5 frame (strip.coffee), as the knife's later
+      {label: 'strip', cam: {look: 'strip', yaw: 230, pitch: 30, fill: 0.8, clip: 20}, steps: @stripSteps(rest, false)}
+      # a few strokes as limn makes them, then the rest as a time-lapse
+      {label: 'plot', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92, sway: 4}, steps: [['found', 0, 0.3], ['rim', 0]].concat @pcbReal(), [
         ['lapse', 1, 9], ['move', {pen: 8}]]}
       {label: 'return', cam: dockCam, steps: paced(1 / 3, returnAt(s42, 1))}
       keyShot s42
@@ -302,7 +304,7 @@ module.exports =
       # the knife: home; where it lands, by the XY strip on the A5 frame (strip.coffee); then the first window in
       # real time, close (the blade turns at each corner), the rest as a time-lapse
       {label: 'cut', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92}, steps: homed}
-      {label: 'strip', cam: {look: 'strip', yaw: 230, pitch: 30, fill: 0.8, clip: 20}, steps: @stripSteps(rest)}
+      {label: 'strip', cam: {look: 'strip', yaw: 230, pitch: 30, fill: 0.8, clip: 20}, steps: @stripSteps(rest, true, true)}
       {label: 'cut', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92}, steps: [['found', 0, 0.3], ['rim', 0]].concat(
         if knifeAt then [['move', {X: knifeAt[0][0], Y: knifeAt[0][1], pen: 3}]] else [])}
       {label: 'cut', cam: {look: 'knife', yaw: 230, pitch: 34, fill: 0.85, clip: 30}, steps: (if knifeAt then [
