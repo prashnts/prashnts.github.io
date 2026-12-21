@@ -10,6 +10,8 @@
  BLADE_DOWN, BEND, KSHOW} = require 'paint'
 
 SWITCH_LIFT = 22 * Math.PI / 180                # K's switch lever, up on the rack (its proven climb, 12-12)
+LIFT = 220                                      # mm a head top (or the camera's parts) goes up, out of the shot, to
+                                                # come off or go on: solid all the way, no fade
 RACK_LOCKED = 7.54                              # K (mm, story's K_LOCK) at the STEP's rack: its -X end, the only way it
                                                 # goes is +X (its teeth, the rider at the end of its rails), and that
                                                 # end is locked (user 12-21: on screen right locks, left opens); the
@@ -177,9 +179,9 @@ class Hero
 
   seeing: ->                                    # groups drawn see-through now (and how much), or not at all (0)
     s = {}
-    s.camY = @mod if @mod < 0.999
-    s.top21 = 0.9 * @top21 if @top21 < 0.999
-    if @top242 < 0.999 then s.top242 = 0.9 * @top242
+    s.camY = 0 if (@mod ? 1) < 0.001             # away (up out of the shot): not drawn; on their way: solid
+    s.top21 = 0 if (@top21 ? 1) < 0.001
+    if (@top242 ? 1) < 0.001 then s.top242 = 0
     else if @coverSee > 0.01 then s.top242 = 1 - 0.78 * @coverSee
     s.bumper = 1 - 0.8 * @bumperSee if @bumperSee > 0.01
     if (@kshow or 0) > 0.01                     # K shown: what hides its motor fades out (0: not drawn at all)
@@ -449,9 +451,10 @@ class Hero
     T = {frame: IDENT, X: M4.translate(o.X), Y: M4.translate(o.Y), Z: M4.translate(o.Z), hat: IDENT}
     T.ghost = T.Z
     T.cell = T.Z
-    T.camY = T.Y
-    T.top21 = M4.translate add(o.Y, [0, 0, 40 * (1 - (@top21 ? 1))])     # lifted off
-    T.top242 = M4.translate add(o.Y, [0, 0, 40 * (1 - (@top242 ? 1))])   # set down
+    up = (v) -> [0, 0, LIFT * (1 - smooth(v ? 1))]   # 1: in place, 0: up and away
+    T.camY = M4.translate add(o.Y, up(@mod))    # the camera's parts (and its boards, pcb)
+    T.top21 = M4.translate add(o.Y, up(@top21)) # limn 2.1's top
+    T.top242 = M4.translate add(o.Y, up(@top242))   # today's
     T.rack = M4.translate add(o.Z, scale(@rackDir, @k - RACK_LOCKED))
     # K's switch: its lever (the nub) tips up about its top end where the rack holds it (story's kLift)
     b = @boxes.kswitch
@@ -602,7 +605,8 @@ class Hero
                 [Math.max(l[0], p[0]) + 22, Math.max(l[1], p[1]) + 22, l[2] + 16]]
       else
         for p, k in @meta.parts when @groupOfPart[k] and look.test("#{@meta.groups[p.g]} / #{p.p} / #{p.n}")
-          grow partBox(p), T[@groupOfPart[k]] or IDENT
+          g = @groupOfPart[k]                   # (a top up and away, or the camera's parts: framed where they sit)
+          grow partBox(p), (if g in ['top21', 'top242', 'camY'] then T.Y else T[g]) or IDENT
     [lo, hi]
 
   target: (shot, t) ->                          # the camera a shot wants at its time t

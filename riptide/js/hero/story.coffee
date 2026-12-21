@@ -313,10 +313,10 @@ module.exports =
       # the excess peeled off by hand: the windows come off, the pads show; then the boards are cut out, the parts go on
       {label: 'peel', cam: cladCam, steps: [
         ['wipe'], ['peel', 1, 2.4], ['wait', 0.3], ['cut', 1, 1.0], ['parts', 1, 2.6], ['wait', 0.8]]}
-      # the head's top comes off: the main board goes in its tray; today's top on, see-through a while
+      # limn 2.1's top goes up and away, the camera's parts come down, the main board goes in its tray, today's top
+      # comes down over it
       {label: 'install', cam: {look: /Head top v3 - Tray|Top Cover \(limn 2\.1\)|Limn-Z42-Motor-Base/, yaw: 206, pitch: 62, fill: 0.55}, steps: [
-        ['top21', 0, 1.0], ['mod', 1, 0.7], ['flyMain', 1, 2.2], ['wait', 0.3], ['top242', 1, 0.9], ['coverSee', 1, 0.3],
-        ['wait', 1.4], ['coverSee', 0, 0.8]]}
+        ['top21', 0, 1.0], ['mod', 1, 0.9], ['flyMain', 1, 2.2], ['wait', 0.6], ['top242', 1, 1.1], ['wait', 0.6]]}
       # the LED board and the camera under the carriage, in its mount: the camera is the small black tip; its four
       # LEDs light
       {label: 'camera', cam: {look: 'tip', yaw: 150, pitch: -32, fill: 0.7, clip: 12}, steps: [

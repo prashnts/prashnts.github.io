@@ -285,9 +285,11 @@ module.exports =
     return
 
   rewind: (u) ->                                # into the camera board chapter: the camera and today's top go,
-    @gone = u                                   # limn 2.1's top comes back
-    @mod = @top242 = 1 - u
-    @top21 = u
+    away = Math.min 1, u / 0.55                 # limn 2.1's top comes back: first today's and the camera go up
+    back = Math.max 0, Math.min(1, (u - 0.45) / 0.55)   # and away, then the old one comes down
+    @gone = away
+    @mod = @top242 = 1 - away
+    @top21 = back
     @chapterState 'board' if u >= 1
 
   # a time-lapse: the tool along paths; its line laid as it passes (not traced from the tip)
@@ -348,7 +350,7 @@ module.exports =
     B = @pcbGl.boards[name]
     f = if name is 'main' then @flyMain else @flyHead
     bench = M4.mul (T.paper or IDENT), @benchM
-    home = M4.mul T.Y, B.at
+    home = M4.mul T.camY, B.at                  # in the camera's parts: they come and go together
     return bench if f <= 0
     return home if f >= 1
     e = smooth f
@@ -433,7 +435,7 @@ module.exports =
         toon.draw G.clad, bench
         toon.draw b.copperBench, bench for k, b of G.boards
       toon.cut null
-    if @cut > 0 and @gone <= 0 and @cellSolo < 0.01
+    if @cut > 0 and @cellSolo < 0.01            # (going, they go up with the camera's parts, solid)
       @boardDraw toon, name, b, T for name, b of G.boards
     @bladeDraw toon, T unless @cellSolo > 0.5
     return
@@ -456,8 +458,8 @@ module.exports =
     G = @pcbGl                                  # Kapton, the spot
     return unless G
     bench = M4.mul (T.paper or IDENT), @benchM
-    fade = (1 - @gone) * (1 - @cellSolo)        # the boards fading: the camera going (into the chapter), or the
-    if @cut > 0 and 0.01 < fade < 1             # load cell shown alone
+    fade = 1 - @cellSolo                        # the boards fading: the load cell shown alone
+    if @cut > 0 and 0.01 < fade < 1
       toon.blend false
       toon.alpha fade
       @boardDraw toon, name, b, T for name, b of G.boards
