@@ -10,6 +10,10 @@
  BLADE_DOWN, BEND} = require 'paint'
 
 SWITCH_LIFT = 22 * Math.PI / 180                # K's switch lever, up on the rack (its proven climb, 12-12)
+RACK_LOCKED = 7.54                              # K (mm, story's K_LOCK) at the STEP's rack: its -X end, the only way it
+                                                # goes is +X (its teeth, the rider at the end of its rails), and that
+                                                # end is locked (user 12-21: on screen right locks, left opens); the
+                                                # STEP's key lies along the slot, open: its angle is k = 0's
 PACE = 0.65                                     # film seconds per real second for the steps timed by hand (camera,
                                                 # key, vacuum: calm); moves and tunes run in real time (their lengths
                                                 # are real seconds * pace)
@@ -331,7 +335,7 @@ class Hero
     J = @meta.joints or {}
     @keyAt = J.key?[0]
     @keyDir = J.key?[1]
-    @rackDir = J.rack?[1] or [1, 0, 0]
+    @rackDir = scale(J.rack?[1] or [1, 0, 0], -1)   # the rails' axis is +X; locking slides the rack to -X
     @screwAt = J.screw?[0]
     if J.chain                                  # the drag chain: pins in order, carriage end first
       P = J.chain.pins
@@ -438,7 +442,7 @@ class Hero
     T.camY = T.Y
     T.top21 = M4.translate add(o.Y, [0, 0, 40 * (1 - (@top21 ? 1))])     # lifted off
     T.top242 = M4.translate add(o.Y, [0, 0, 40 * (1 - (@top242 ? 1))])   # set down
-    T.rack = M4.translate add(o.Z, scale(@rackDir, @k))
+    T.rack = M4.translate add(o.Z, scale(@rackDir, @k - RACK_LOCKED))
     # K's switch: its lever (the nub) tips up about its top end where the rack holds it (story's kLift)
     b = @boxes.kswitch
     T.kswitch = if b then M4.mul(T.Z, M4.about([b[1][0], (b[0][1] + b[1][1]) / 2, b[1][2]], [0, 1, 0],
