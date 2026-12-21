@@ -165,7 +165,8 @@ class Hero
     @mapDraw toon, T unless @probing
     @cellDraw toon, T unless @probing
     unless @cellSolo > 0.5                      # (gone with the rest when the load cell is shown alone)
-      toon.draw @ffcBuild(), T.Y if @ffc and (@kshow or 0) < 0.01
+      toon.draw @ffcBuild(), T.camY if @ffc and (@kshow or 0) < 0.01 and (@mod ? 1) >= 0.001   # (the camera's
+                                                # ribbon: up and away with it)
       toon.draw cb if (cb = @cablesBuild())
       toon.draw @hatDraw if @hatDraw
     @inkDraw toon, T
@@ -179,9 +180,9 @@ class Hero
         toon.draw g.draw, T[g.name]
       @pcbClear toon, T
       @cellClear toon, T
-      if @ffc and 0.01 <= (@kshow or 0) < 0.99   # the ribbon fading with the parts round it
+      if @ffc and 0.01 <= (@kshow or 0) < 0.99 and (@mod ? 1) >= 0.001   # the ribbon fading with the parts round it
         toon.alpha 1 - @kshow
-        toon.draw @ffcBuild(), T.Y
+        toon.draw @ffcBuild(), T.camY
     return
 
   seeing: ->                                    # groups drawn see-through now (and how much), or not at all (0)
@@ -193,6 +194,7 @@ class Hero
     s.bumper = 1 - 0.8 * @bumperSee if @bumperSee > 0.01
     if (@kshow or 0) > 0.01                     # K shown: what hides its motor fades out (0: not drawn at all)
       s[g.name] = 1 - @kshow for g in @groups when g.name.startsWith 'k:'
+    if (@mod ? 1) < 0.001 then s[n] = 0 for n in ['camZ', 'k:camZ']   # (the FFC holder: K's shot hides it too)
     if @cellSolo > 0.01                         # the load cell alone: all else fades away (the pen on the head and
       a = 1 - @cellSolo                         # the sheet stay, the pen see-through)
       s[g.name] = Math.min(s[g.name] ? 1, a) for g in @groups when g.name not in ['cell', 'paper']
@@ -241,6 +243,7 @@ class Hero
       when /limn-head-camera-v1 -- mod/.test(p.p) and /^Stage Y/.test(label) then 'camY'   # the camera's mod: tray,
       when /Head top cover \(calque 1\)/.test p.p then 'top242'                           # mount, clamps; today's top
       when /Head top \(limn 2\.1\)/.test p.p then 'top21'                                  # the top before the camera
+      when /limn-head-camera-v1 -- mod/.test p.p then 'camZ'   # its FFC holder + lid, on the head: the camera's
       when /^Limn-Bumper-Middle/.test p.n then 'bumper'   # over LIT: see-through when the load cell's chapter shows it
       when /^Chain link/.test label then (if @meta.joints?.chain then 'chain:' + p.n else null)
       when /^Stage X/.test label then 'X'
@@ -462,6 +465,7 @@ class Hero
     T.Zfix = M4.translate add(o.Z, [0, 0, -@zDip()])   # a touch: Z goes on down past the pen (drawn bigger)
     up = (v) -> [0, 0, LIFT * (1 - smooth(v ? 1))]   # 1: in place, 0: up and away
     T.camY = M4.translate add(o.Y, up(@mod))    # the camera's parts (and its boards, pcb)
+    T.camZ = M4.translate add(o.Z, up(@mod))    # (its FFC holder on the head, with them)
     T.top21 = M4.translate add(o.Y, up(@top21)) # limn 2.1's top
     T.top242 = M4.translate add(o.Y, up(@top242))   # today's
     T.rack = M4.translate add(o.Z, scale(@rackDir, @k - RACK_LOCKED))
@@ -615,7 +619,8 @@ class Hero
       else
         for p, k in @meta.parts when @groupOfPart[k] and look.test("#{@meta.groups[p.g]} / #{p.p} / #{p.n}")
           g = @groupOfPart[k]                   # (a top up and away, or the camera's parts: framed where they sit)
-          grow partBox(p), (if g in ['top21', 'top242', 'camY'] then T.Y else T[g]) or IDENT
+          grow partBox(p), (if g in ['top21', 'top242', 'camY'] then T.Y else if g in ['camZ', 'k:camZ'] then T.Z
+          else T[g]) or IDENT
     [lo, hi]
 
   target: (shot, t) ->                          # the camera a shot wants at its time t
