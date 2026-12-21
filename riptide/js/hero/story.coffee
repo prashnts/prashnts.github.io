@@ -166,7 +166,7 @@ module.exports =
     # the second pen's offset, as limn measures it: it draws a cross of its own beside the first pen's, the camera
     # centres on each; the difference is where the new pen lands against the first
     @aims = [{at: [14, 30]}, {at: [14, 38], raw: true},   # (the card's)
-             {at: [16, 146]}, {at: [16, 154], raw: true}]  # (the aligned plot's, in the sheet's margin past the map)
+             {at: [16, 146], raw: true}, {at: [16, 154], raw: true}]  # (the aligned plot's, in the margin past the map)
     F = {X: 54, Y: 94, r0: 28, r1: 11}           # the flower: a valley between two petals points down the card (+X)
     petals = flower F.X, F.Y, F.r0, F.r1, 5
     stemFrom = F.X + F.r0 - F.r1
@@ -254,6 +254,11 @@ module.exports =
     mapCam = {look: 'map', yaw: 96, pitch: 56, fill: 0.9, clip: 75}   # from the front (the map reads from there)
     scanCam = {look: 'map', yaw: 100, pitch: 52, fill: 0.62, clip: 75}
     frontSheet = {look: /^Composant5|Vacuum bed body/, yaw: 96, pitch: 68, fill: 0.84}   # over the dock, its pens
+    crossCam = {look: 'lens', yaw: 96, pitch: 30, fill: 0.75, clip: 40}
+    findCam = {look: 'field', yaw: 96, pitch: 26, fill: 0.8, clip: 40}
+    camFind = (k) => [                          # the camera over a pen's cross, its LEDs on, the crosshair finds it
+      ['move', camAt(@aims[k].at)], ['lamp', 1, 0.4], ['aim', k, true], ['scan', 1, 0.9], ['lock', 1, 0.15],
+      ['wait', 0.7], ['lamp', 0, 0.4], ['lock', 0, 0.01], ['scan', 0, 0.01], ['aim', 0, true]]
     aligned = if not @map then [] else [
       {label: 'sheet', chapter: 'aligned plot', cam: frontSheet, steps: [
         ['chapter', 'map'], ['print'], ['wait', 0.3], ['paper', 0, 1.8], ['vac', 1, 0.4], ['a5', 0, 2.0, 'frame'],
@@ -265,18 +270,14 @@ module.exports =
         ['cursor', 3, 0.45], ['click', 2], ['wait', 0.3], ['ui', 0, 0.4], ['uiBig', 0, 0.01], ['place', 0, 0.01],
         ['cursor', 0, 0.01]]}
       {label: 'pick', cam: dockCam, steps: [['focus', 2]].concat paced(1 / 3, pickAt(s43, 2))}
-      # the teal pen: first its cross in the margin (the reference for the next pen's XY), then its lines
-      {label: 'plot', cam: mapCam, steps: paced(1 / 3, homed).concat crossAt(@aims[2].at..., 3), @mapPlotSteps('43')}
+      # each pen against the camera that scanned the print: its cross in the margin as sent, the camera over it,
+      # found; then its lines where they belong on the print
+      {label: 'cross', cam: crossCam, steps: paced(1 / 3, homed).concat crossAt(@aims[2].at..., 3, true)}
+      {label: 'camera', cam: findCam, steps: camFind(2)}
+      {label: 'plot', cam: mapCam, steps: @mapPlotSteps('43')}
       {label: 'swap', cam: dockCam, steps: paced(1 / 3, returnAt(s43, 2).concat [['focus', 1]], pickAt(s42, 1))}
-      # the black pen's XY by the camera: its cross as sent beside the teal one, the camera over each, found; then its
-      # lines where they belong
-      {label: 'cross', cam: {look: 'lens', yaw: 96, pitch: 30, fill: 0.75, clip: 40}, steps: paced(1 / 3, homed).concat(
-        crossAt(@aims[3].at..., 3, true))}
-      {label: 'camera', cam: {look: 'field', yaw: 96, pitch: 26, fill: 0.8, clip: 40}, steps: [
-        ['move', camAt(@aims[2].at)], ['lamp', 1, 0.4], ['aim', 2, true], ['scan', 1, 0.9], ['lock', 1, 0.15],
-        ['wait', 0.5], ['lock', 0, 0.01], ['scan', 0, 0.25], ['aim', 3, true], ['move', camAt(@aims[3].at)],
-        ['scan', 1, 0.9], ['lock', 1, 0.15], ['wait', 0.7], ['lamp', 0, 0.4], ['lock', 0, 0.01], ['scan', 0, 0.01],
-        ['aim', 0, true]]}
+      {label: 'cross', cam: crossCam, steps: paced(1 / 3, homed).concat crossAt(@aims[3].at..., 3, true)}
+      {label: 'camera', cam: findCam, steps: camFind(3)}
       {label: 'plot', cam: mapCam, steps: @mapPlotSteps('42')}
       {label: 'write', cam: {look: 'maptitle', yaw: 96, pitch: 44, fill: 0.8, clip: 60}, steps: @mapTitleSteps(DRAW)}
       {label: 'return', cam: dockCam, steps: paced(1 / 3, returnAt(s42, 1).concat [['move', @start]])}
