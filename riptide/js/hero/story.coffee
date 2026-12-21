@@ -314,7 +314,7 @@ module.exports =
                      ['cell', 0, 0.2], ['move', {pen: 1.5}]]
     cell = [
       {label: 'sheet', chapter: 'pen touch', cam: sheetCam, steps: [
-        ['chapter', 'cell'], ['wait', 0.3], ['paper', 0, 1.8], ['vac', 1, 0.5], ['air', 1, 0.4, 'paper'], ['wait', 0.6],
+        ['chapter', 'cell'], ['paper', 0, 1.8], ['vac', 1, 0.5], ['air', 1, 0.4, 'paper'], ['wait', 0.6],
         ['air', 0, 0.4], ['a5', 0, 2.2, 'frame'], ['wait', 0.3]]}
       # how it works: pushed, the free end rises and the beams bend into an S; the gauges at their ends stretch or
       # squeeze
@@ -341,13 +341,13 @@ module.exports =
       {label: 'sheet out', cam: sheetCam, steps: [['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
     ]
     # between chapters: each one's last shot fades the film out, the next fades it in, its camera cut straight to
-    # its first shot (the card at the film's start begins as it is: its first frame is the page's baked one)
+    # its first shot (the first chapter too: the film's start fades in from the last chapter's end when it loops; on
+    # the page's first play it is already in, its first frame the page's baked one)
     chapters = (c for c in [cell, board, aligned, card] when c.length)   # (user: pen touch first, the card
     for c, i in chapters                                                # last; the aligned plot scans with the
                                                                         # camera the board chapter made)
       last = c[c.length - 1]
       last.steps = last.steps.concat [['fade', 1, FADE]]
-      continue if i is 0
       S = c[0].steps
       k = 0
       k += 1 while S[k]?[0] in ['chapter', 'print', 'cprint', 'clad']   # (what the chapter starts with, there as it fades in)

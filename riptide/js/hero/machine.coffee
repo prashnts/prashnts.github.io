@@ -62,6 +62,7 @@ class Hero
     @resize()
     window.addEventListener 'resize', => @resize()
     @film = new Film this, @shots(), @filmOpts()
+    @filmLen = @film.length()
 
   # -- the player's side (lib/player) ----------------------------------------------------------------------------------
   levels: QUALITY.length
@@ -79,6 +80,11 @@ class Hero
       @cam = Object.assign {}, @film.cam
     else
       @clock += dt * PACE * @rate
+      if @clock >= @filmLen                     # the end: again from a fresh start (the film alone would go on from
+        @clock -= @filmLen                      # the card's last state), faded in; no sound from the jump back
+        @film.reset()
+        @fade = 1
+        @heard = null
       @snd?.at = @snd.ctx.currentTime + 0.03   # the sounds a little ahead: scheduled, they don't stutter
       @live = true                              # one-shot sounds only from the film playing (not seeks)
       @cam = @film.run @clock
@@ -108,7 +114,7 @@ class Hero
     @camBase = Object.assign {}, @cam
     @clock = t
 
-  filmLength: -> @film.length()
+  filmLength: -> @filmLen
 
   camFor: (cam, t) -> @target cam, t            # for the film: what a shot's camera wants
 
