@@ -145,7 +145,9 @@ module.exports =
 
   setVolume: (v) ->                             # the visitor's level, 0..1
     @volume = v
-    @snd?.out.gain.setTargetAtTime VOLUME * v, @snd.ctx.currentTime, 0.05
+    @snd?.out.gain.setTargetAtTime VOLUME * v * (@ducked ? 1), @snd.ctx.currentTime, 0.05
+
+  fastForward: -> (@paceK or 1) < 1 or @lapsing   # a time-lapse: quieter, no beeps
 
   running: (going) ->                              # the player: frames come (or not); the sound with them
     @runs = going
@@ -157,10 +159,10 @@ module.exports =
     @snd?.ctx.close?() unless @snd?.ctx instanceof OfflineAudioContext
     @snd = @voices = null
 
-  sfx: (kind, gain) -> @snd.hit kind, gain if @snd and @live
+  sfx: (kind, gain) -> @snd.hit kind, (gain ? 1) * (if @fastForward() then 0.3 else 1) if @snd and @live
 
   beeps: (list) ->                              # LIT's piezo, as M300 plays: each tone, then as long a silence
-    return unless @snd and @live
+    return unless @snd and @live and not @fastForward()
     t = 0.08
     for [hz, ms] in list
       @snd.beep hz * @rate, ms / @rate, 1, t
@@ -169,6 +171,10 @@ module.exports =
 
   hear: (dt) ->                                 # every frame, dt real seconds since the last: voices from the motion
     return unless @snd
+    duck = if @fastForward() then 0.2 else 1    # fast-forwarded: the motors and the chirps a fifth as loud
+    if duck isnt (@ducked ? 1)
+      @ducked = duck
+      @snd.out.gain.setTargetAtTime VOLUME * (@volume ? 0.6) * duck, @snd.ctx.currentTime, 0.15
     m = @machine
     now = {X: m.X, Y: m.Y, Z: m.Z + (@zMesh or 0), k: @k}
     h = @heard
