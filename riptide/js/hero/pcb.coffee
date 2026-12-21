@@ -548,7 +548,7 @@ module.exports =
   bladeFollow: ->                               # the point dragged after the axis (the knife's tip, now)
     t = @bladeOf()
     return null unless t
-    c = add t.tip, t.at                         # the swivel axis's foot
+    c = add t.tip, @toolAt(t)                   # the swivel axis's foot
     u = t.bladeU or [1, 0]
     P = t.bladeP or [c[0] - BLADE_OFF * u[0], c[1] - BLADE_OFF * u[1]]
     v = [c[0] - P[0], c[1] - P[1]]

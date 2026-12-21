@@ -547,7 +547,10 @@ class Hero
   tip: ->                                       # the carried pen's tip, now
     t = @carried
     return null unless t?.tip
-    add t.tip, t.at
+    add t.tip, @toolAt(t)
+
+  toolAt: (t) ->                                # a tool's shift now: a carried one's from the head's place (t.at is
+    if t.carried then add(@offsets().Z, t.rel) else t.at   # set when a frame is drawn: a seek's replay draws none)
 
   boxOf: (look) ->                              # what a shot frames, where it is now (corners moved by each group)
     T = @transforms()
