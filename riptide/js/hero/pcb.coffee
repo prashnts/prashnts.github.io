@@ -283,6 +283,7 @@ module.exports =
       @cut = @parts = @flyMain = @flyHead = @etch = @kapton = @peel = 1
       @top21 = 0
       @mod = @top242 = 1
+    @cardChapter name                           # (the card's: its pens in the dock)
     return
 
   rewind: (u) ->                                # into the camera board chapter: the camera and today's top go,

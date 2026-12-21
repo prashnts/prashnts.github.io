@@ -32,9 +32,10 @@ module.exports =
     return if L.n >= LINE_CAP
     z = @paperZ + PAPER_T + 0.04 + (if @cladOn then CLAD_TOP else 0)   # on the clad, if there is one
     z += 0.08 if @cladOn and @kapton > 0        # and on the Kapton
-    w = if @carried?.knife then 0.05 else if @cladOn then 0.2 else if @printOn then 0.3 else 0.6   # half-width, mm: pens bolder than they are
-                                                # (it reads at hero size); the marker on copper as it is, its lines
-                                                # meet; the knife's cut a hairline; on a print, a map's lines
+    w = if @carried?.knife then 0.05 else if @cladOn then 0.2 else if @printOn then 0.3 else if @cardPrint then 0.35
+    else 0.6                                    # half-width, mm: pens bolder than they are (it reads at hero size); the
+                                                # marker on copper as it is, its lines meet; the knife's cut a hairline;
+                                                # on a print, a map's lines; on the card, a Posca PC-1MR's 0.7
     dx = b[0] - a[0]
     dy = b[1] - a[1]
     l = Math.hypot(dx, dy) or 1

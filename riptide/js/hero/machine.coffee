@@ -50,6 +50,7 @@ class Hero
     @hat() unless @probing
     @pcbInit opts.pcb                           # the first chapter's boards (camboard.json), if loaded
     @mapInit opts.map                           # the aligned plot's map (mapplot.json), if loaded
+    @cardInit opts.card                         # the card's print and its pens' strokes (cardplot.json), if loaded
     @s = @meshes = null                         # all on the GPU now: the stream and the CPU's triangles can go
     @ghost = 0
     @highlight = -1
@@ -132,7 +133,7 @@ class Hero
     toon = @toon
     for k in [0...5]                            # the dock's LEDs: lit in the ink of the tool in the slot
       t = @slot?[k]
-      c = if t then t.ink.map((v) -> Math.min(1, v / 255 * 1.4 + 0.15)) else [0.08, 0.09, 0.1]
+      c = if t then @inkOf(t).map((v) -> Math.min(1, v / 255 * 1.4 + 0.15)) else [0.08, 0.09, 0.1]
       toon.lamps.set c, k * 3
     toon.hi = if (f = @flexNow?() or 0) > 0.01 and @cellPart >= 0   # the load cell, blue while it bends
       {part: @cellPart, col: BEND.map((v) -> v / 255), amt: 0.5 * f}
@@ -150,7 +151,7 @@ class Hero
 
   scene: (toon, T) ->
     ghosting = @ghost > 0.01 and not @probing
-    wave = if @probing or @sucked or @cladOn or @printOn then null else @waveBuild(1 - Math.max(@vac or 0, @flat or 0))   # the
+    wave = if @probing or @sucked or @cladOn or @printOn or @cardPrint then null else @waveBuild(1 - Math.max(@vac or 0, @flat or 0))   # the
                                                 # sheet till the vacuum takes it (before the vacuum, the frame
                                                 # presses it); with a clad taped in it, it hangs flat
     seeing = @seeing()
@@ -163,6 +164,7 @@ class Hero
     toon.draw wave, T.paper if wave
     @pcbDraw toon, T unless @probing
     @mapDraw toon, T unless @probing
+    @cardDraw toon, T unless @probing
     @cellDraw toon, T unless @probing
     unless @cellSolo > 0.5                      # (gone with the rest when the load cell is shown alone)
       toon.draw @ffcBuild(), T.camY if @ffc and (@kshow or 0) < 0.01 and (@mod ? 1) >= 0.001   # (the camera's
@@ -195,6 +197,7 @@ class Hero
     if (@kshow or 0) > 0.01                     # K shown: what hides its motor fades out (0: not drawn at all)
       s[g.name] = 1 - @kshow for g in @groups when g.name.startsWith 'k:'
     if (@mod ? 1) < 0.001 then s[n] = 0 for n in ['camZ', 'k:camZ']   # (the FFC holder: K's shot hides it too)
+    @cardSeeing s                               # the card's fifth pen in the knife's slot (cardplot)
     if @cellSolo > 0.01                         # the load cell alone: all else fades away (the pen on the head and
       a = 1 - @cellSolo                         # the sheet stay, the pen see-through)
       s[g.name] = Math.min(s[g.name] ? 1, a) for g in @groups when g.name not in ['cell', 'paper']
@@ -487,6 +490,7 @@ class Hero
     for t in @tools
       t.at = add(o.Z, t.rel) if t.carried
       T[t.name] = M4.translate t.at
+    @cardT T                                    # (a pen by hand, out of its holder and back: cardplot)
     T.blade = @bladeMatrix T
     if @chain                                   # each link turned about z and moved onto its new pins
       pins = @chainShape o.Y
@@ -542,7 +546,7 @@ class Hero
     t.carried = true
     @slot[k] = null
     @carried = t
-    @ink = t.ink
+    @ink = @inkOf t                             # (the card's pens: their colours)
     @tipOff = {X: 0, Y: 0}                      # where its tip is against the first pen's: drawings line up
     if t.tip and @meta.tip
       d = sub add(t.tip, t.rel), @meta.tip
@@ -599,6 +603,7 @@ class Hero
       when look is 'tip' then return @pcbBox 'tip'
       when look is 'strip' then return @stripBox()   # the XY strip's square A on the A5 frame
       when look is 'map' then return @mapBox()       # the aligned plot's map on the sheet
+      when look in ['card', 'marks'] then return @cardBox look   # the card (and its marks) on the sheet
       when look is 'maptitle' then return @mapTitleBox()   # its title, written last
       when look is 'knife'                      # the knife's point on the clad, close
         t = @carried
@@ -645,7 +650,7 @@ Object.defineProperties Hero::,                 # where the film is (tools read 
   shot: get: -> @film.shot
   stepAt: get: -> @film.stepAt
 
-for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink', 'sounds', 'pcb', 'cell', 'strip', 'mapplot']
+for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink', 'sounds', 'pcb', 'cell', 'strip', 'mapplot', 'cardplot']
   Object.assign Hero::, require(name)
 
 module.exports = {Hero}

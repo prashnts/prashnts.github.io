@@ -1,8 +1,9 @@
 # story: the film limn plays (lib/film runs it), in chapters, faded from one to the next: pen touch (the load cell:
 # cell.coffee; the vacuum's air at its end), toolhead camera (limn makes its own camera's board: pcb.coffee; the key,
 # K, after the marker), the aligned plot (a print scanned, a drawing plotted over it, the pens' XY by the camera:
-# mapplot.coffee), the card (a sheet goes down, a card is drawn with two pens, crosses first, then the camera finds
-# them). The steps of its own kinds (move, line, pick, drop, focus, clear) are here; methods of Hero.
+# mapplot.coffee), the card (limn's Joyeux Noël card as filmed: its print's ArUco marks found by the camera, seven
+# Poscas, each one's cross found first: cardplot.coffee). The steps of its own kinds (move, line, pick, drop, focus,
+# clear) are here; methods of Hero.
 
 {lerp, smooth, snapIn} = require 'vec'
 {plan, fit} = require 'motion'
@@ -86,21 +87,11 @@ TWEENS = ['mesh', 'ghost', 'vac', 'lid', 'a5', 'paper', 'air', 'lamp', 'scan', '
           'kapton', 'klapse', 'peel', 'flat',
           'cellSee', 'gaugeSpot', 'bumperSee', 'press', 'cellSolo', 'found', 'kshow',
           'ui', 'uiBig', 'stitch', 'place', 'cursor', 'mlapse',                                     # (mapplot)
-          'fade']                                                                                   # (between chapters)                                                             # (cell)
+          'hand',                                                                                   # (cardplot)
+          'fade']                                                                                   # (between chapters)
 EASES =
   frame: (u) ->                                 # the A5 frame set down on its top edge, then swung down: a snap
     if u < 0.45 then 0.5 * smooth(u / 0.45) else 0.5 + 0.5 * snapIn((u - 0.45) / 0.55)
-
-flower = (cx, cy, r0, r1, petals, n = 220) ->   # petals round (cx, cy); a valley between two of them on +x
-  for i in [0..n]
-    a = 2 * Math.PI * i / n
-    r = r0 + r1 * Math.sin(petals * a - Math.PI / 2)
-    [cx + r * Math.cos(a), cy + r * Math.sin(a)]
-
-ring = (cx, cy, r, n = 40) ->
-  for i in [0..n]
-    a = 2 * Math.PI * i / n
-    [cx + r * Math.cos(a), cy + r * Math.sin(a)]
 
 CREDITS =                                       # what a tune is, in the corner while it plays (the user's words)
   fmart: ['Taiwan FamilyMart jingle ©', 'music: Yasushi Inada (稲田康)', 'https://www.family.com.tw/Marketing/zh']
@@ -122,9 +113,8 @@ module.exports =
   # ['cell', 0..1, s] (the load cell feels the touch), ['lamp' | 'scan' | 'lock', 0..1, s] (the tool camera),
   # ['wait', s], ['clear'], ['focus', slot] (the 'slot' camera's slot). Film (lib/film) plays the waits and the tweens.
   # A shot's label names it on the timeline (the same label twice in a row: one stretch).
-  shots: ->                                    # the film: the shots, and what they need (@start, @crosses)
+  shots: ->                                    # the film: the shots, and what they need (@start, @aims)
     s41 = @seat[0]
-    s45 = @seat[4]                              # the last slot: its pick is seen from the dock's end
     back = (s) -> {X: s.X - 48, Y: s.Y, Z: TRAVEL_Z}  # clear of the tool it just left
     rest = (sec) => ['wait', sec * @pace]       # limn's G4s and checks, in real seconds
     # a time-lapse of limn's own steps (a tool change seen before, a plot): k of their real length, captioned
@@ -156,34 +146,17 @@ module.exports =
       ['move', {X: s.X - SWITCH - 2}, {F: 20}], ['move', {X: s.X - SWITCH + 0.2}, {F: 10}], rest(0.3),
       ['drop', k, SWITCH - 0.2], rest(0.8), ['move', {X: s.X - FRONT}, {F: DOCK}], rest(0.3), ['tune', 'returned']]
     @start = {X: 0, Y: @pose.Y, Z: TRAVEL_Z}    # parked at the back, out of the frame's way
-    # a card, as limn plots one: the first pen draws two registration crosses and its part (the petals); the
-    # second pen's part (centre, stem, leaves) has to meet it, so the camera finds the crosses first
-    # raw: drawn where the machine is sent, as a pen not yet measured draws (it lands off by its own offset)
+    # a pen's lines (sheet coordinates); raw: drawn where the machine is sent, as a pen not yet measured draws (it
+    # lands off by its own offset)
     path = (pts, raw = false) -> [['move', {X: pts[0][0], Y: pts[0][1], pen: 3, raw}],
                                   ['move', {pen: 0, raw}], ['line', pts, DRAW, raw], ['move', {pen: 3, raw}]]
     crossAt = (x, y, s, raw) -> path([[x - s, y], [x + s, y]], raw).concat path([[x, y - s], [x, y + s]], raw)
-    @crosses = [[14, 30], [104, 142]]
-    # the second pen's offset, as limn measures it: it draws a cross of its own beside the first pen's, the camera
-    # centres on each; the difference is where the new pen lands against the first
-    @aims = [{at: [14, 30]}, {at: [14, 38], raw: true},   # (the card's)
-             {at: [16, 146], raw: true}, {at: [16, 154], raw: true}]  # (the aligned plot's, in the margin past the map)
-    F = {X: 54, Y: 94, r0: 28, r1: 11}           # the flower: a valley between two petals points down the card (+X)
-    petals = flower F.X, F.Y, F.r0, F.r1, 5
-    stemFrom = F.X + F.r0 - F.r1
-    middle = ring F.X, F.Y, 8, 48
-    stem = ([stemFrom + i * 4, F.Y + 3 * Math.sin(i / 14 * Math.PI)] for i in [0..14])
-    leaf = (x, y, side) ->                      # a leaf off the stem: a lens 15 long, 40 deg down the card
-      th = 40 * Math.PI / 180
-      d = [Math.cos(th), side * Math.sin(th)]
-      n = [-d[1], d[0]]
-      edge = (k) -> for i in [0..12]
-        u = if k > 0 then i / 12 else 1 - i / 12
-        w = k * 4.2 * Math.sin(Math.PI * u)
-        [x + d[0] * 15 * u + n[0] * w, y + d[1] * 15 * u + n[1] * w]
-      edge(1).concat edge(-1)
-    red = crossAt(@crosses[0]..., 4).concat crossAt(@crosses[1]..., 4), path(petals)
-    second = path(middle).concat path(stem), path(leaf(stemFrom + 22, F.Y + 2.6, 1)),
-      path(leaf(stemFrom + 36, F.Y + 2.9, -1))
+    # each pen's offset, as limn measures it: it draws a cross of its own as sent, the camera centres on it; the
+    # difference is where the pen lands against the first (aim 0: none)
+    @aims = [null, null,
+             {at: [16, 146], raw: true}, {at: [16, 154], raw: true}]   # (the aligned plot's, in the sheet's margin
+                                                # past the map)
+    @aims.push {at: [25.5 + 6.5 * k, 154], raw: true} for k in [0...7]   # (the card's, on its dark patch)
     lens = @lensOff()                            # the tool camera over a point of the sheet
     camAt = (c) -> {X: c[0] - lens.X, Y: c[1] - lens.Y, Z: TRAVEL_Z}
     sheetCam = {look: /^Composant5|Vacuum bed body/, yaw: 200, pitch: 40, fill: 0.84}
@@ -202,44 +175,6 @@ module.exports =
     # then the vacuum stops (the pen touch chapter's end)
     vacShot = {label: 'vacuum', cam: {look: /Vacuum fan box \(|Sunon|hose port/, yaw: 84, pitch: 24, fill: 0.86}, steps: [
       ['lid', 1, 1.4], ['air', 1, 0.3, 'all'], ['wait', 4.2], ['air', 0, 0.5], ['vac', 0, 0.8], ['lid', 0, 1.2]]}
-    card = [
-      # a sheet goes on the bed and the vacuum takes it (the air down through it); the A5 frame goes on top edge
-      # first, then swings down and snaps
-      {label: 'sheet', chapter: 'card', cam: sheetCam, steps: [
-        ['chapter', 'card'], ['wait', 0.4], ['paper', 0, 2.0], ['vac', 1, 0.5], ['a5', 0, 2.2, 'frame'], ['wait', 0.3]]}
-      # pick 41, from home (the empty head's key open since its last return); after it a plot loads its bed mesh:
-      # from then on Z follows the sheet's surface (lead screw, Z's whine)
-      {label: 'pick', cam: dockCam, steps: pickAt(s41, 0)}
-      {label: 'draw', cam: {look: 'sheet', yaw: 112, pitch: 50, fill: 0.95, sway: 5}, steps: homed.concat red}
-      # 41 back: the way along the dock, then in close
-      {label: 'return', cam: dockCam, steps: returnAt(s41, 0)[...6]}
-      {label: 'return', cam: {look: 'slot', yaw: 48, pitch: 32, fill: 0.6}, steps: returnAt(s41, 0)[6..]}
-      # pick 45, seen side-on from the end of the dock; then home, wide
-      {label: 'pick', cam: {look: 'slot', yaw: 182, pitch: 16, fill: 0.55, clip: 34}, steps: [['focus', 4]].concat pickAt(s45, 4)}
-      {label: 'home', cam: {look: 'machine', yaw: 150, pitch: 46, fill: 0.92}, steps: homed}
-      # the new pen's height: it comes down on the paper until the load cell in the head feels it
-      {label: 'touch', cam: {look: 'touch', yaw: 150, pitch: 18, fill: 0.8, clip: 95}, steps: [
-        ['move', {X: 18, Y: 146, pen: 6}], ['move', {pen: 1.2}], ['move', {pen: 0}, 1.1], ['cell', 1, 0.2],
-        ['wait', 0.7], ['cell', 0, 0.3], ['move', {pen: 4}]]}
-      # where it lands: it draws a cross of its own beside the first pen's, the camera centres on each
-      {label: 'cross', cam: {look: 'lens', yaw: 90, pitch: 30, fill: 0.75, clip: 40}, steps: crossAt(14, 38, 4, true)}
-      # as limn does it: the camera over one cross, found; over the other, found (its LEDs light the paper)
-      {label: 'camera', cam: {look: 'field', yaw: 90, pitch: 26, fill: 0.8, clip: 40}, steps: [
-        ['move', camAt(@crosses[0])], ['lamp', 1, 0.4], ['aim', 0, true], ['scan', 1, 0.9], ['lock', 1, 0.15],
-        ['wait', 0.6], ['lock', 0, 0.01], ['scan', 0, 0.25], ['aim', 1, true], ['move', camAt([14, 38])],
-        ['scan', 1, 0.9], ['lock', 1, 0.15], ['wait', 0.9], ['lamp', 0, 0.4], ['lock', 0, 0.01], ['scan', 0, 0.01],
-        ['aim', 0, true]]}
-      # the card is done: limn plays its New Year fanfare on the X/Y motors (each note a move at its speed)
-      {label: 'draw ♪', cam: {look: 'sheet', yaw: 136, pitch: 54, fill: 0.9, sway: 5}, steps: second.concat [
-        ['move', {pen: 8}], ['wait', 1.5], ['tune', 'fanfare'], ['wait', 0.4]]}
-      # 45 back in its slot: in locked, open, out
-      {label: 'return', cam: {look: /Dock-Item|DockBase|^Docked/, yaw: 84, pitch: 38, fill: 0.85}, steps: returnAt(s45, 4).concat [
-        ['move', @start]]}
-      # the frame comes off; the sheet is still held by the vacuum
-      {label: 'frame off', name: 'held', cam: sheetCam, steps: [['a5', 1, 1.6], ['wait', 0.8]]}
-      {label: 'sheet out', cam: sheetCam, steps: [
-        ['vac', 0, 0.8], ['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
-    ]
     # toolhead camera (pcb.coffee): before the camera, limn 2.1's top on the head (as in pen touch, before it); limn
     # draws the camera's board on a copper clad with the black marker (42, its XY by the strip: no camera yet), the
     # clad is etched; Kapton over both boards, the knife (44) cuts its windows in place (a drag knife: the blade turns
@@ -284,6 +219,50 @@ module.exports =
       {label: 'sheet out', cam: frontSheet, steps: [
         ['a5', 1, 1.6], ['vac', 0, 0.8], ['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
     ]
+    # the card (cardplot.coffee): limn's Joyeux Noël ring card, as filmed: a dark print; the camera finds its four
+    # ArUco marks (where the card lies); seven Poscas, five from the dock (the knife's holder holds one): each draws
+    # its cross on the dark patch as sent, the camera finds it, then its part where it belongs, each pen faster; the
+    # last two go into the first two holders by hand. The New Year fanfare; the frame off (the page's still)
+    cardCam = {look: 'card', yaw: 96, pitch: 56, fill: 0.92, clip: 75}
+    heldCam = {look: 'card', yaw: 96, pitch: 76, fill: 0.56}
+    glance = (k) => [                           # camFind, quicker: the pens after the first
+      ['move', camAt(@aims[k].at)], ['lamp', 1, 0.15], ['aim', k, true], ['scan', 1, 0.35], ['lock', 1, 0.1],
+      ['wait', 0.5], ['lamp', 0, 0.15], ['lock', 0, 0.01], ['scan', 0, 0.01], ['aim', 0, true]]
+    card = if not @card then [] else do =>
+      slots = [0, 1, 2, 3, 4, 0, 1]             # each pen's holder (the last two put into the first two by hand)
+      seats = (@seat[k] for k in slots)
+      out = [
+        {label: 'sheet', chapter: 'card', cam: frontSheet, steps: [
+          ['chapter', 'card'], ['cprint'], ['wait', 0.3], ['paper', 0, 1.8], ['vac', 1, 0.4], ['a5', 0, 2.0, 'frame'],
+          ['wait', 0.2]]}
+        {label: 'marks', cam: {look: 'marks', yaw: 96, pitch: 62, fill: 0.92, clip: 75}, steps: @cardMarkSteps(camAt)}
+        {label: 'pick', cam: dockCam, steps: [['focus', 0]].concat paced(1 / 3, pickAt(seats[0], 0))}
+        {label: 'cross', cam: crossCam, steps: paced(1 / 3, homed).concat crossAt(@aims[4].at..., 1.5, true)}
+        {label: 'camera', cam: findCam, steps: camFind(4)}
+        # its first strokes as limn draws them, from the side (from the front the docked pens hide the head there)
+        {label: 'draw', cam: {look: 'touch', yaw: 40, pitch: 48, fill: 0.85}, steps: @cardRealSteps(0, 5, DRAW)}
+        {label: 'draw', cam: cardCam, steps: @cardLapseSteps(0, 3, 5)}
+      ]
+      for k in [1...7]
+        r = if k < 5 then 1 / 6 else 1 / 10    # faster pen by pen
+        swap = [['focus', slots[k]]].concat pickAt(seats[k], slots[k])
+        if k is 5                               # the first two holders' pens done: the next two in, by hand
+          out.push {label: 'by hand', cam: dockCam, steps: paced(r, returnAt(seats[4], 4)).concat [
+            ['say', 'by hand: the next two Poscas'], ['pen', 0, 5], ['hand', 1, 1.2], ['pen', 1, 6], ['hand', 1, 1.2],
+            ['say', null]]}
+        else
+          swap = returnAt(seats[k - 1], slots[k - 1]).concat swap
+        out.push {label: 'swap', cam: dockCam, steps: paced(r, swap)}
+        out.push {label: 'draw', cam: cardCam, steps: paced(r, homed.concat crossAt(@aims[4 + k].at..., 1.5, true),
+          glance(4 + k), @cardLapseSteps(k, (if k < 5 then 2.2 else 1.4)))}
+      out.concat [
+        {label: 'draw ♪', cam: cardCam, steps: [['move', {pen: 8}], ['wait', 0.6], ['tune', 'fanfare'], ['wait', 0.4]]}
+        {label: 'return', cam: dockCam, steps: paced(1 / 3, returnAt(seats[6], 1).concat [['move', @start]])}
+        # the frame off: the card whole, from over the dock (the page's still)
+        {label: 'frame off', name: 'held', cam: heldCam, steps: [['a5', 1, 1.6], ['wait', 0.8]]}
+        {label: 'sheet out', cam: heldCam, steps: [
+          ['vac', 0, 0.8], ['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
+      ]
     board = if not @pcbGl then [] else [
       # the clad in a window cut in a sheet, its edges taped to it: it comes down with the sheet; no vacuum yet
       # then: the A5 frame holds the sheet flat
@@ -371,7 +350,7 @@ module.exports =
       continue if i is 0
       S = c[0].steps
       k = 0
-      k += 1 while S[k]?[0] in ['chapter', 'print', 'clad']   # (what the chapter starts with, there as it fades in)
+      k += 1 while S[k]?[0] in ['chapter', 'print', 'cprint', 'clad']   # (what the chapter starts with, there as it fades in)
       c[0].steps = S[...k].concat [['fade', 0, FADE]], S[k..]
       c[0].cut = true
     [].concat chapters...
@@ -424,6 +403,7 @@ module.exports =
     @runT = 0
     @lineClear()
     @ledArt?.fill 0
+    @cardReset()                                # (no card yet, the knife in its slot)
     @chapterState 'cell'                        # (the film starts with pen touch)
 
   before: (t) ->
@@ -592,10 +572,15 @@ module.exports =
       when 'click'                              # a button on the screen: 1 Scan, 2 Plot
         @clickN = step[1]
         @clickT = @filmT
-      when 'mpen'                               # the pen whose lines the time-lapse lays
-        @mapPen = step[1]
+      when 'mpen'                               # the pen whose lines the time-lapse lays (and whose job: the map's,
+        @mapPen = step[1]                       # the card's)
+        @mapJobName = step[2] or 'map'
         @mapAt = [0, 0]
         @mlapse = 0
+      when 'cprint' then @cardPrint = 1         # the sheet that comes in is the card's print (cardplot)
+      when 'mark' then @marksFound = step[1]    # the card's ArUco marks the camera found so far
+      when 'pen' then @handStart step[1], step[2]   # by hand: the next pen into that holder (the 'hand' tween)
+      when 'say' then @paceSay = step[1]        # a caption from here (null: none)
       when 'pace'                               # limn's own steps faster from here (1: real time again)
         @paceK = step[1]
         @paceSay = if step[1] < 1 then "time-lapse ×#{Math.round 1 / step[1]}" else null
@@ -604,7 +589,7 @@ module.exports =
           @sucked = false                       # a new sheet: not flattened yet
           @flat = 0
           @cladOn = 0                           # (the clad goes with its sheet, and so does a print)
-          @printOn = @tiles = 0
+          @printOn = @tiles = @cardPrint = @marksFound = 0
           @lineClear()
           @ledArt?.fill 0
     return
@@ -623,6 +608,7 @@ module.exports =
       @lapsing = u < 1
       @mapLapseTo @mlapse
       @caption = "time-lapse ×#{@mapLapseRate()}" if u < 1
+    @handAt u if step[0] is 'hand'              # a pen by hand: the new one's colour from half way (cardplot)
     @sucked = true if step[0] in ['vac', 'flat'] and step[1] is 1 and u >= 1    # flat from now on, held or not
     return unless u >= 1 and @live             # a tween's end, played: what it sounds like
     switch step[0]

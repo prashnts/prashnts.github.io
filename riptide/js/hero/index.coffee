@@ -32,12 +32,14 @@ load = (el) ->
   # the first chapter's boards (the camera board, from limn's KiCad): without them the film is the card alone
   pcb = if el.dataset.pcb and not opts.probe then fetch(el.dataset.pcb).then((r) -> r.json()).catch(-> null) else null
   map = if el.dataset.map and not opts.probe then fetch(el.dataset.map).then((r) -> r.json()).catch(-> null) else null
+  card = if el.dataset.card and not opts.probe then fetch(el.dataset.card).then((r) -> r.json()).catch(-> null) else null
   meta = await (await fetch base + '.json').json()
   res = await fetch base + '.bin'
   buf = await new Response(res.body.pipeThrough(new DecompressionStream 'gzip')).arrayBuffer()
   t = performance.now()
   opts.pcb = await pcb
   opts.map = await map
+  opts.card = await card
   hero = new Hero el, meta, new Int16Array(buf), opts
   el.dataset.built = Math.round(performance.now() - t)
   window.limnHero = hero

@@ -115,9 +115,13 @@ module.exports =
         ['move', {pen: HOP}]
     steps.concat [['move', {pen: 8}]]
 
-  mapLapseTo: (v) -> @mapAt = @lapseAlong @map.pens[@mapPen], @map.lens[@mapPen], @mapAt, v
+  mapJob: -> if @mapJobName is 'card' then @card else @map   # the job whose pen the time-lapse lays (the card's too)
 
-  mapLapseRate: -> @map.rate[@mapPen] or 1
+  mapLapseTo: (v) ->
+    J = @mapJob()
+    @mapAt = @lapseAlong J.pens[@mapPen], J.lens[@mapPen], @mapAt, v
+
+  mapLapseRate: -> @mapJob().rate[@mapPen] or 1
 
   # -- the screen: limn's plot page, made simple; drawn from the film's state (a seek lands on it) ------------------
   insetInit: (data) ->

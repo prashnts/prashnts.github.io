@@ -172,7 +172,7 @@ module.exports =
   overlays: (toon) ->                           # light and air, on top: colour only, no outlines
     gl = @gl
     @dyn ?= {air: new Dyn(gl), clear: new Dyn(gl), marks: new Dyn(gl), glow: new Dyn(gl), touch: new Dyn(gl),
-             strip: new Dyn(gl)}
+             strip: new Dyn(gl), card: new Dyn(gl)}
     toon.clear =>
       if @glowDraw                              # the HAT's LEDs add light round themselves
         toon.blend true
@@ -206,6 +206,12 @@ module.exports =
         @stripBuild found
         toon.alpha 1
         toon.draw @dyn.strip.set(found)
+      if @marksFound > 0 and @cardPrint         # the card's ArUco marks the camera found (cardplot)
+        toon.blend false
+        found = new Mesh
+        @cardMarksBuild found
+        toon.alpha 1
+        toon.draw @dyn.card.set(found)
       if @cell > 0.01
         toon.blend false
         touch = new Mesh
