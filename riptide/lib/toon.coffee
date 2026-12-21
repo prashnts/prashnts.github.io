@@ -9,7 +9,7 @@
 {IDENT, add, scale, unit, M4, basis} = require 'vec'
 {compile} = require 'glmesh'
 
-GRAIN = 0.008                                   # grain: noise under 1 %, a pixel each (toon.grain to change it)
+GRAIN = 0                                       # grain: off (0.008 was too busy: it moves every frame); toon.grain to change it
 GEO_VS = '''#version 300 es
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNor;
