@@ -295,6 +295,8 @@ module.exports =
   cutTo: (v) -> @cutAt = @lapseAlong @cuts, @cutLen, @cutAt, v                      # the knife, all its windows
 
   lapseAlong: (S, L, at, v) ->                  # at: [path, mm into it] drawn up to there; on to v of the way
+    P = @line.pts                               # what the tip traced before stops here: no line from it to where
+    P.push null if P.length and P[P.length - 1] # the time-lapse ends
     D = v * L[L.length - 1]
     [i, d] = at
     seg = (a, b) => @segment @worldOf(a...), @worldOf(b...)
