@@ -23,8 +23,9 @@ FILLS = [                                       # engravings filled with paint: 
   [/Composant5/, WHITE, 1.2]
   [/Vacuum fan box lid/, MARK, 1.0]
 ]
-INKS = [[/Micron.*red/i, [196, 44, 44]], [/STABILO.*blue/i, [40, 66, 168]], [/Posca.*teal/i, [20, 132, 130]],
-        [/STAEDTLER.*green/i, [36, 136, 70]], [/^Docked: Tool 42:/, [26, 26, 30]],   # 42: the black marker (pcb)
+INKS = [[/Micron.*red/i, [204, 26, 31]], [/STABILO.*blue/i, [59, 79, 184]], [/Posca.*teal/i, [31, 138, 138]],   # each
+        [/STAEDTLER.*green/i, [13, 140, 69]], [/^Docked: Tool 42:/, [26, 26, 30]],   # its cap's (tools_fc.py); 42:
+                                                                                      # the black marker (pcb)
         [/Cutter/, [62, 44, 26]]]                 # the knife: its cut, a dark line in the Kapton
 GHOST = /^(plot-toolch-base|plot-rotor-cover)$/
 # out of the way while K is shown (kshow: faded out, with the FFC ribbon), K's motor whole behind them: the FFC's
