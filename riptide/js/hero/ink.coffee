@@ -87,8 +87,6 @@ module.exports =
       @line.pts.push null if @line.pts.length and @line.pts[@line.pts.length - 1]
       return
     p = if @carried.knife then @bladeFollow() else @tip()   # the knife cuts where its point is dragged
-    k = @ledOf()
-    @ledArt?.set @ink, k * 3 if k >= 0 and not @carried.knife
     last = @line.pts[@line.pts.length - 1]
     @dot p unless last                          # where the pen comes down it leaves a dot (a touch leaves only that)
     return if last and (p[0] - last[0]) ** 2 + (p[1] - last[1]) ** 2 < 0.25

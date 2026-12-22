@@ -64,21 +64,23 @@ load = (el) ->
   map = if el.dataset.map and not opts.probe then fetch(el.dataset.map).then((r) -> r.json()).catch(-> null) else null
   card = if el.dataset.card and not opts.probe then fetch(el.dataset.card).then((r) -> r.json()).catch(-> null) else null
   tune = if el.dataset.tune then fetch(el.dataset.tune).then((r) -> r.json()).catch(-> null) else null   # (build.coffee)
+  unzip = (r) -> new Response(r.body.pipeThrough(new DecompressionStream 'gzip')).arrayBuffer()
+  panel = if el.dataset.panel and not opts.probe then fetch(el.dataset.panel).then(unzip).catch(-> null) else null   # (hat)
   meta = await (await fetch base + '.json').json()
   res = await fetch base + '.bin'
-  buf = await new Response(res.body.pipeThrough(new DecompressionStream 'gzip')).arrayBuffer()
+  buf = await unzip res
   t = performance.now()
   opts.pcb = await pcb
   opts.map = await map
   opts.card = await card
+  opts.panel = await panel
   own = ownStored()
   opts.tune = if own?.on then own.tune else await tune
   hero = new Hero el, meta, new Int16Array(buf), opts
   boards = ->                                   # the boards in full (without them: boxes)
     return unless el.dataset.boards
     Promise.all([fetch(el.dataset.boards + '.json').then((r) -> r.json()),
-                 fetch(el.dataset.boards + '.bin').then((r) ->
-                   new Response(r.body.pipeThrough(new DecompressionStream 'gzip')).arrayBuffer())])
+                 fetch(el.dataset.boards + '.bin').then(unzip)])
       .then(([m, b]) -> hero.boardsIn m, new Int16Array(b)).then(-> el.dataset.full = 1).catch (e) -> console.warn e
   el.dataset.built = Math.round(performance.now() - t)
   window.limnHero = hero

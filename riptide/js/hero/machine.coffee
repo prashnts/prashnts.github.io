@@ -73,6 +73,7 @@ class Hero
     @ownTune opts.tune if opts.tune             # a tune of the visitor's own, in the key's shot
     @film = new Film this, @shots(), @filmOpts()
     @filmLen = @film.length()
+    @panelInit opts.panel                       # what the Pi's LED panel shows along the film (panel.bin), if loaded
 
   # -- the player's side (lib/player) ----------------------------------------------------------------------------------
   levels: QUALITY.length

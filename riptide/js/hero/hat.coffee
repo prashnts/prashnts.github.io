@@ -1,4 +1,5 @@
-# hat: the Unicorn HAT HD on the Pi (16 x 16 LEDs) mirrors the drawing on the paper; the pen's spot is bright.
+# hat: the Unicorn HAT HD on the Pi (16 x 16 LEDs) with limn's own UI on it, frame by frame along the film: panel.bin, what
+# the machine's panel code draws when it is told this film (tools/filmlog.py, tools/panel.py in /models/cad/limn/hero).
 # Methods of Hero.
 
 {sub, add, scale, dot, cross, unit, centre} = require 'vec'
@@ -77,30 +78,49 @@ module.exports =
       glowFan g, c, n, 4.8, [0, 0, 0], 8
     @glowDraw = upload @gl, g, true
     @glowBytes = g.view('c').slice()
-    @ledArt = new Float32Array 256 * 3
 
-  ledOf: ->                                     # the LED under the pen (the HAT maps the paper onto 16 x 16)
-    return -1 unless @carried
-    u = Math.round((@machine.X - 5) / 120 * 15)
-    v = Math.round((@machine.Y - 5) / 145 * 15)
-    if 0 <= u < 16 and 0 <= v < 16 then u * 16 + v else -1
+  panelInit: (buf) ->                           # panel.bin: a JSON line, then each LED's colours along the film
+    @panel = null
+    return unless buf
+    bytes = new Uint8Array buf
+    cut = bytes.indexOf 10
+    P = JSON.parse new TextDecoder().decode bytes.subarray 0, cut
+    P.lo = bytes.subarray cut + 1, cut + 1 + 256 * P.n
+    P.hi = bytes.subarray cut + 1 + 256 * P.n
+    @panel = P if P.starts.length is @film.shots.length and P.hi.length is 256 * P.n   # (a chapter missing: dark)
+    @panelStarts = @film.starts() if @panel and @own
 
-  ledsTick: ->                             # the HAT mirrors the drawing on the paper; the pen's spot is bright
-    return unless @hatDraw
-    A = @ledArt
-    cur = @ledOf()
+  panelFrame: ->                                # the panel's frame now
+    P = @panel
+    F = @film
+    i = F.shot
+    from = P.starts[i]
+    to = P.starts[i + 1] ? P.n
+    t = Math.max 0, (@filmT or 0) - F.shotT0
+    if @own and F.shots[i].name is 'key'        # a tune of the visitor's own is in it: the panel calm meanwhile (the
+      tune = F.shots[i].steps.findIndex (s) -> s[0] is 'tune'   # next shot's frames, round and round), then on to its end
+      if F.stepAt in [tune, tune + 1]
+        n = (P.starts[i + 2] ? P.n) - to
+        return to + Math.floor(t * P.fps) % n
+      return Math.max from, Math.min(to - 1, to - Math.ceil((@panelStarts[i + 1] - @filmT) * P.fps)) if F.stepAt > tune
+    Math.min to - 1, from + Math.floor(t * P.fps + 1e-6)
+
+  ledsTick: ->
+    return unless @hatDraw and @panel
+    P = @panel
+    at = @panelFrame()
+    return if at is @panelAt
+    @panelAt = at
     B = @ledBytes
     G = @glowBytes
-    down = @penIsDown()
-    pulse = 0.75 + 0.25 * Math.sin((@filmT or 0) * 5)
-    for led in [0...256]
-      c = [A[led * 3] / 255, A[led * 3 + 1] / 255, A[led * 3 + 2] / 255]
-      lvl = if c[0] + c[1] + c[2] > 0 then 0.8 else 0
-      if led is cur                             # the pen: its ink, full, or a white cursor while it is up
-        c = if down then (Math.min(1, x * 1.2 + 0.15) for x in @ink.map((x) -> x / 255)) else [1, 1, 1]
-        lvl = if down then 1 else 0.55 * pulse
+    for led in [0...256]                        # (i to the left, seen from the front with the USB ports right; j down)
+      o = ((led & 15) * 16 + 15 - (led >> 4)) * P.n + at
+      q = P.colours[P.lo[o] + 256 * P.hi[o]]
+      c = [(q >> 10) / 31, (q >> 5 & 31) / 31, (q & 31) / 31]
+      lvl = Math.max c...
+      c = (x / lvl for x in c) if lvl > 0
       # the die: saturated where dim, white-hot where bright (as a camera sees an LED)
-      hot = 0.45 * lvl
+      hot = 0.35 * lvl * lvl
       die = ((Math.min(255, 16 + 255 * lvl * (x * (1 - hot) + hot) * 1.25)) for x in c)
       o = @ledFrom + led * 18
       for k in [0...6]

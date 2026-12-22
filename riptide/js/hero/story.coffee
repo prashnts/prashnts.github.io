@@ -425,7 +425,6 @@ module.exports =
     @fanAngle = 0
     @runT = 0
     @lineClear()
-    @ledArt?.fill 0
     @cardReset()                                # (no card yet, the knife in its slot)
     @chapterState 'cell'                        # (the film starts with pen touch)
 
@@ -622,7 +621,6 @@ module.exports =
           @cladOn = 0                           # (the clad goes with its sheet, and so does a print)
           @printOn = @tiles = @cardPrint = @marksFound = 0
           @lineClear()
-          @ledArt?.fill 0
     return
 
   tweened: (step, u) ->

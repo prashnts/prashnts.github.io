@@ -15,7 +15,7 @@ block append stylesheets
 block prepend body
   body.limn
     //- the hero: the whole first screen; its logo over it, top left (a tune's credit appears under it)
-    .limn-hero(data-model='/etc/limn-hero/limn242b' data-boards='/etc/limn-hero/boards' data-pcb='/etc/limn-hero/camboard.json' data-map='/etc/limn-hero/mapplot.json' data-card='/etc/limn-hero/cardplot.json' data-tune=tune data-poster='/etc/limn-hero/poster.webp' data-alt='limn, a pen plotter with a toolchanger, drawing a card')
+    .limn-hero(data-model='/etc/limn-hero/limn242b' data-boards='/etc/limn-hero/boards' data-pcb='/etc/limn-hero/camboard.json' data-map='/etc/limn-hero/mapplot.json' data-card='/etc/limn-hero/cardplot.json' data-panel='/etc/limn-hero/panel.bin' data-tune=tune data-poster='/etc/limn-hero/poster.webp' data-alt='limn, a pen plotter with a toolchanger, drawing a card')
       .hero-overlay
         h1 #[a.home(href='/') no-op /] #[span.hero-name limn]
         p.subtitle plotter with toolchanger
