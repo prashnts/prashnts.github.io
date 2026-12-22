@@ -6,7 +6,7 @@
 # and hands every other kind to the host:
 #   host.stepBegin(step) -> s       at the step's start: its length in seconds (0: at once)
 #   host.step(step, u)              u from 0 to 1 along it
-#   host.camFor(cam, t) -> camera   what the shot's camera wants, t s into the shot ({at, yaw, pitch, zoom, clip})
+#   host.camFor(cam, t) -> camera   what the shot's camera wants, t s into the shot ({at, yaw, pitch, zoom, hide})
 #   host.reset()                    the state at t = 0
 #   host.tweened?(step, u)          after a tween moved (side effects)
 #   host.before?(t), host.after?(t) round each run
@@ -136,9 +136,8 @@ class Film
     yaw: lerp from.yaw, want.yaw, k
     pitch: lerp from.pitch, want.pitch, k
     zoom: lerp from.zoom, want.zoom, s
-    # a close-up cuts away what is in front of it: the cut stays where the close-up wants it, and what it cuts
-    # fades out (or back in) while the camera swings (see toon)
-    clip: want.clip or from.clip or 0
-    cf: lerp (from.cf ? (if from.clip then 1 else 0)), (if want.clip then 1 else 0), s
+    # a shot may leave out what stands in front of it: that fades out (or back in) while the camera swings (see toon)
+    hide: want.hide or from.hide or null
+    cf: lerp (from.cf ? (if from.hide then 1 else 0)), (if want.hide then 1 else 0), s
 
 module.exports = {Film}

@@ -3,11 +3,12 @@
 # Square A: 8 x 8 mm, 2.2 deep, in the frame's top (3.0 over the bed). Its top touched first (PROBE, 2 mm/s, from
 # the height a just-picked tool travels at), then PROBE_XY from inside the pocket, 0.4 under the top, out to each
 # rim at 0.5 mm/s until the load cell feels 3 g; the square's middle is half way between opposite rims. Methods of
-# Hero.
+# Hero. A soft nib (the marker) bends before a side probe trips: its rims are found by touches from above, on the top or
+# fallen into the pocket, the gap between the two halved each time (xytouch's `drop`).
 
 {sub, lerp} = require 'vec'
 {strip} = require 'shapes'
-{CELL, PAPER_T, BLADE_OFF} = require 'paint'
+{CELL, SQUEEZE, PAPER_T, BLADE_OFF} = require 'paint'
 
 SQUARE = [-72.5, 74.1]                          # model mm: square A's middle (the 2.42 frame's three, 11 apart: the
 HALF = 4                                        # one nearest the paper); half its side
@@ -19,6 +20,12 @@ LAPSE = 4                                       # the last three rims: their pro
 PEN_R = 0.3                                     # a pen's nib meets a rim this far from its tip's middle (pens.toml:
                                                 # the Stabilo's tip 0.3)
 FOUND = [60, 196, 104]                          # the camera's found green
+FLOOR = 2.2                                     # the pocket's depth
+DROP_HOP = 0.8                                  # mm the nib lifts between two touches
+# where a soft nib touches, mm out from where it just falls in: the first rim from far apart, the others near
+# where the first one was (the edge itself drawn a little off a round number, as it would be)
+HALVED = [-1.2, 0.8, -0.2, 0.3, 0.05, -0.075, -0.0125]
+NEAR = [0.2, -0.1, 0.05, -0.025]
 
 module.exports =
   stripSquare: ->                               # square A's middle in the sheet's coordinates (machine X, Y)
@@ -68,6 +75,29 @@ module.exports =
         ['move', Object.assign(at(u, stop - 0.3), {top: -SIDE_DEPTH}), {F: 2}], ['move', {top: 1}, {F: 5}]]
     steps.concat [['move', Object.assign(at([0, 0], 0), {top: 2})], ['found', 1, 0.35], rest(0.9)]
 
+  # a soft nib's: the top touched, then each rim halved between a touch on the top and one that fell in; the first in real
+  # time, the others (pace: a time-lapse) from the first's guess
+  rimSteps: (rest, pace) ->
+    s = @stripSquare()
+    at = (u, r) -> {X: s.X + u[0] * r, Y: s.Y + u[1] * r}
+    edge = HALF - PEN_R
+    steps = [['move', Object.assign(at([0, 1], 5.5), {top: 3})], ['move', {top: 0}, {F: 2}], ['cell', 1, 0.12],
+             rest(0.25), ['cell', 0, 0.2], ['move', {top: 1}, {F: 5}]]
+    for u, i in [[1, 0], [-1, 0], [0, 1], [0, -1]]
+      one = []
+      [fell, on_] = [null, null]
+      for d in (if i then NEAR else HALVED)
+        if d > 0 then on_ = d else fell = d
+        gap = if on_? and fell? then on_ - fell else null
+        one.push ['move', Object.assign(at(u, edge + d), {top: DROP_HOP})],
+          ['move', {top: (if d > 0 then 0 else -FLOOR)}, {F: 4}], ['cell', (if d > 0 then 1 else 0.6), 0.06],
+          ['try', [u, d]]
+        one.push ['say', "the rim, halved by touches: #{gap.toFixed 2} mm"] if gap and i is 0
+        one.push rest(0.2), ['cell', 0, 0.08], ['move', {top: DROP_HOP}]
+      one.push ['rim', i + 1], ['try', null]
+      steps = steps.concat if i then pace(one) else one.concat([['say', null]])
+    steps.concat [['move', Object.assign(at([0, 0], 0), {top: 2})], ['found', 1, 0.35], rest(0.9)]
+
   # what it found: a tick on each rim it touched (amber, green once the middle is found), the middle's crosshair
   stripBuild: (m) ->
     hits = @stripHits or 0
@@ -79,6 +109,14 @@ module.exports =
       along = [-u[1], u[0]]
       w = [along[0] * @axes.X[0] + along[1] * @axes.Y[0], along[0] * @axes.X[1] + along[1] * @axes.Y[1]]
       strip m, [r[0] - 1.6 * w[0], r[1] - 1.6 * w[1], z], [r[0] + 1.6 * w[0], r[1] + 1.6 * w[1], z], 0.4, col, z
+    for [u, d], n in @tries or []              # a soft nib's touches at this rim: on the top, or fallen in
+      r = @stripRim u
+      out = [u[0] * @axes.X[0] + u[1] * @axes.Y[0], u[0] * @axes.X[1] + u[1] * @axes.Y[1]]
+      w = [-out[1], out[0]]
+      l = 1.7 - 0.16 * n
+      q = [r[0] + d * out[0], r[1] + d * out[1]]
+      strip m, [q[0] - l * w[0], q[1] - l * w[1], z], [q[0] + l * w[0], q[1] + l * w[1], z], 0.13,
+        (if d > 0 then CELL else SQUEEZE), z
     return if k < 0.01
     c = [SQUARE[0], SQUARE[1]]
     for [dx, dy] in [[1, 0], [0, 1]]           # across the square, a gap in the middle, a small square round it

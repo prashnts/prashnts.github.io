@@ -36,6 +36,7 @@ body.limn
       padding-bottom 4px
       border-radius 10px 10px 0 0
     > .subtitle                     // its text in the middle of its band, the band right under the name
+      display table                 // (as wide as its text: a caption further down may be wider)
       padding-top 6px
       padding-bottom 6px
       border-radius 0 10px 10px 10px
@@ -86,6 +87,29 @@ body.limn
       opacity 0                     // hidden till a tune plays (no fade-out of an empty pill at load)
     .hero-credit a
       pointer-events auto
+
+  .hero-fast                        // a tool change runs: pops up over the controls (js/hero/index.coffee)
+    position absolute
+    left 50%
+    bottom calc(84px + var(--hero-lift, 0px))
+    z-index 1
+    padding 8px 16px
+    border 1px solid rgba(0, 0, 0, 0.25)
+    border-radius 18px
+    background rgba(254, 254, 254, 0.88)
+    color #333
+    font 13px/1 type-fira
+    cursor pointer
+    opacity 0
+    visibility hidden
+    transform translate(-50%, 8px)
+    transition opacity 0.25s, transform 0.25s, visibility 0.25s
+    &.on
+      opacity 0.85
+      visibility visible
+      transform translate(-50%, 0)
+      &:hover, &:focus-visible
+        opacity 1
 
   &.hero-tool .hero-overlay, &.hero-tool > main    // driven by the tools (probe, stills, bake): the machine only
     display none

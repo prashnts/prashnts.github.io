@@ -16,9 +16,13 @@ RACK_LOCKED = 7.54                              # K (mm, story's K_LOCK) at the 
                                                 # goes is +X (its teeth, the rider at the end of its rails), and that
                                                 # end is locked (user 12-21: on screen right locks, left opens); the
                                                 # STEP's key lies along the slot, open: its angle is k = 0's
+# the dock: its base, holders, LED bar and multiplexer, the fan box on it; and its own screws and magnets (extras)
+DOCK = /_Tool-Dock \/ (Plot-Tool-Dock-Item|Plot-Dock-Base|MCP23017)|_Tool-Dock$|Limn-(LEDs|NFC)|Vacuum fan parts/
+DOCK_FIX = /foot->|plate->unit|splice \d|holder SOLID0|^SOLID0(05|0[789]|10)$|^Limn-Tool-Dock-Holder|^DockBase2mm|^GY-BME280/
 PACE = 0.65                                     # film seconds per real second for the steps timed by hand (camera,
                                                 # key, vacuum: calm); moves and tunes run in real time (their lengths
                                                 # are real seconds * pace)
+HURRY = 6                                       # times: a tool change the visitor asked for fast
 # the player's levels, best first (ss 0: 2 unless high-DPI); it starts at START and goes up (a phone's 3x screen,
 # sharp) or down by how fast frames come
 LED_TIP = 1.6                                   # mm: the dock LED bar's raised tips (the light pipes)
@@ -58,6 +62,8 @@ class Hero
     @level = START
     @clock = 0
     @pace = PACE
+    @hurry = false                              # the visitor's 'fast': this tool change only (story's `after`)
+    @hurryRate = HURRY
     @rate = 1                                   # the visitor's speed: 1 real time (moves as limn makes them), 0.5 half
     @resize()
     window.addEventListener 'resize', => @resize()
@@ -79,7 +85,7 @@ class Hero
       @tuneSound = null
       @cam = Object.assign {}, @film.cam
     else
-      @clock += dt * PACE * @rate
+      @clock += dt * PACE * @rate * (if @hurry then HURRY else 1)
       if @clock >= @filmLen                     # the end: again from a fresh start (the film alone would go on from
         @clock -= @filmLen                      # the card's last state), faded in; no sound from the jump back
         @film.reset()
@@ -107,6 +113,7 @@ class Hero
     ), (if now then 0 else 400)
 
   seek: (t, pause = false) ->                   # the film at time t (s)
+    @hurry = false
     @film.seek t
     @heard = null                               # a jump, not a move: no sound from it
     @cam = @film.cam
@@ -148,14 +155,25 @@ class Hero
     w = @world                                  # the ground shadow: an ellipse under the machine
     ground = {at: [(w[0][0] + w[1][0]) / 2, (w[0][1] + w[1][1]) / 2, w[0][2]],
               r: [(w[1][0] - w[0][0]) * 0.62, (w[1][1] - w[0][1]) * 0.62]}
-    toon.frame @cam, @size, ((tn) => @scene tn, T), ground
+    toon.frame @cam, @size, ((tn, without) => @scene tn, T, (if without then @cam.hide else null)), ground
     @insetUpdate() unless @probing              # the aligned plot's screen, over the film
     if @isShown                                 # between chapters: the film fades out to the page and back
       o = Math.round(1000 * (1 - smooth(@fade or 0))) / 1000
       @canvas.style.opacity = o if o isnt @shownOpacity
       @shownOpacity = o
 
-  scene: (toon, T) ->
+  # what a shot leaves out (its cam's `hide`): 'dock': the dock, its tools, tag reader and fan box (they stand
+  # in front of the sheet, seen from the front); 'under': all but the gantry (the head seen from below)
+  leftOut: (hide, name) ->
+    return false unless hide
+    n = name.replace /^(see|k):/, ''
+    return true if n in ['dock', 'lid', 'fan:1', 'fan:2', 'nfc']
+    return true if n.startsWith('tool:') and n isnt @carried?.name
+    return true if n is 'blade' and not @carried?.knife
+    hide is 'under' and (n in ['frame', 'a5', 'paper', 'bumper'] or n.startsWith 'chain:')
+
+  scene: (toon, T, hide = null) ->
+    @hiding = hide                              # (the chapters' own drawing asks it too)
     ghosting = @ghost > 0.01 and not @probing
     wave = if @probing or @sucked or @cladOn or @printOn or @cardPrint then null else @waveBuild(1 - Math.max(@vac or 0, @flat or 0))   # the
                                                 # sheet till the vacuum takes it (before the vacuum, the frame
@@ -165,9 +183,9 @@ class Hero
     for g in @groups when not ((ghosting or @hideGhost) and g.name is 'ghost') and not g.name.startsWith('see:')
       continue if wave and g.name is 'paper'
       continue if flexing and g.name is 'cell'   # drawn bent instead (cell.coffee)
-      continue if g.name of seeing
+      continue if g.name of seeing or @leftOut hide, g.name
       toon.draw g.draw, T[g.name] or IDENT
-    toon.draw wave, T.paper if wave
+    toon.draw wave, T.paper if wave and hide isnt 'under'
     @pcbDraw toon, T unless @probing
     @mapDraw toon, T unless @probing
     @cardDraw toon, T unless @probing
@@ -175,12 +193,12 @@ class Hero
     unless @cellSolo > 0.5                      # (gone with the rest when the load cell is shown alone)
       toon.draw @ffcBuild(), T.camY if @ffc and (@kshow or 0) < 0.01 and (@mod ? 1) >= 0.001   # (the camera's
                                                 # ribbon: up and away with it)
-      toon.draw cb if (cb = @cablesBuild())
-      toon.draw @hatDraw if @hatDraw
-    @inkDraw toon, T
+      toon.draw cb if hide isnt 'under' and (cb = @cablesBuild())
+      toon.draw @hatDraw if @hatDraw and hide isnt 'under'
+    @inkDraw toon, T unless hide is 'under'
     @overlays toon unless @probing
-    clear = (g for g in @groups when (ghosting and g.name is 'ghost') or g.name.startsWith('see:') or
-      seeing[g.name] > 0.01)
+    clear = (g for g in @groups when not @leftOut(hide, g.name) and ((ghosting and g.name is 'ghost') or g.name.startsWith('see:') or
+      seeing[g.name] > 0.01))
     return if @hideGhost
     toon.clear =>                               # see-through bodies: colour only, no outlines
       for g in clear
@@ -268,6 +286,7 @@ class Hero
       when /^NFC/.test label then 'nfc'
       when /Cutter/.test(label) and /^Cutter Tool v003$/.test(p.n) then 'blade'   # the knife's blade: it turns
       when /^(Tool on the head|Docked: )/.test label then 'tool:' + label
+      when DOCK.test(p.p) or DOCK_FIX.test(p.n) then 'dock'   # and what is fixed to it: left out of the close-ups
       else 'frame'
 
   parts: ->
@@ -285,6 +304,9 @@ class Hero
       mark = (m for m in @marks when m[0].test full)[0]
       g = 'see:' + g if (@see?.test(full) and not mark) or mark?[2]     # marked parts stay solid unless ~see
       @groupOfPart[k] = g
+      if @penReplaced label, p                  # (another pen in its place: pens.coffee)
+        meshes[g] ?= new Mesh
+        continue
       mesh = meshes[g] ?= new Mesh
       name = "#{label} / #{p.p} / #{p.n}"
       diag = length sub(p.b[3..5], p.b[0..2])
@@ -331,6 +353,7 @@ class Hero
       rd.i = p.s
       decodePart rd, p.e, sink, emit
     @extrasBuild meshes
+    @markerBuild meshes                         # tool 42: the black marker
     @meshes = meshes
     @boxes = {}
     for name, m of meshes
@@ -359,7 +382,6 @@ class Hero
   setup: ->
     gl = @gl
     @findDock() unless @dock
-    @markerPrep @meshes                         # tool 42: the black marker
     @bladeFind @meshes.blade                    # where the knife's point is on its blade (the CAD's)
     @meshes.blade = @bladeBuild @meshes.blade if @meshes.blade   # then a 45 deg blade there (the CAD's: a stand-in)
     @groups = ({name, draw: upload(gl, m)} for name, m of @meshes)
@@ -607,6 +629,7 @@ class Hero
         return [sub(@paperAt, [108, 76, 0]), add(@paperAt, [108, 76, 36])]
       when look is 'clad' then return @pcbBox 'clad'
       when look is 'tip' then return @pcbBox 'tip'
+      when look is 'strokes' then return @strokesBox()   # the marker's first strokes on the clad
       when look is 'strip' then return @stripBox()   # the XY strip's square A on the A5 frame
       when look is 'map' then return @mapBox()       # the aligned plot's map on the sheet
       when look in ['card', 'marks'] then return @cardBox look   # the card (and its marks) on the sheet
@@ -650,13 +673,13 @@ class Hero
           r = Math.max r, length c
     aspect = (@cw or 16) / (@ch or 9)
     zoom = Math.max(h, w / aspect) / (shot.fill or 0.9)
-    {at: mid, yaw, pitch, zoom, clip: shot.clip or 0}  # clip: mm in front of the subject where the cut is
+    {at: mid, yaw, pitch, zoom, hide: shot.hide or null}   # hide: what stands in front, left out (leftOut)
 
 Object.defineProperties Hero::,                 # where the film is (tools read these)
   shot: get: -> @film.shot
   stepAt: get: -> @film.stepAt
 
-for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink', 'sounds', 'pcb', 'cell', 'strip', 'mapplot', 'cardplot']
+for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink', 'sounds', 'pcb', 'cell', 'strip', 'mapplot', 'cardplot', 'pens', 'touches']
   Object.assign Hero::, require(name)
 
 module.exports = {Hero}

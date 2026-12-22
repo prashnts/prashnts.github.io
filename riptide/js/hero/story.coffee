@@ -117,7 +117,10 @@ module.exports =
     s41 = @seat[0]
     back = (s) -> {X: s.X - 48, Y: s.Y, Z: TRAVEL_Z}  # clear of the tool it just left
     rest = (sec) => ['wait', sec * @pace]       # limn's G4s and checks, in real seconds
-    # a time-lapse of limn's own steps (a tool change seen before, a plot): k of their real length, captioned
+    # a tool change (its songs, clacks and beeps are worth hearing: in real time; the visitor may ask for it fast, the
+    # button index.coffee shows while one runs): its steps, marked
+    change = (steps) -> [['change', 1]].concat steps, [['change', 0]]
+    # a time-lapse of limn's own steps (a scan, a plot, the card's last two pens): k of their real length, captioned
     paced = (k, steps) -> [['pace', k]].concat((if s[0] is 'wait' then ['wait', s[1] * k] else s) for s in steps).concat [['pace', 1]]
     # a tool change as limn's macros make it (klipper/limn.cfg _DOCK_TOOL, _DOCK_PICK_*, _DOCK_RETURN_*; the
     # holders' X from the live dock_slots: the seat = pick_x, the switch 1.8 short of it, front_x 49.6 out)
@@ -162,12 +165,13 @@ module.exports =
     sheetCam = {look: /^Composant5|Vacuum bed body/, yaw: 200, pitch: 40, fill: 0.84}
     dockCam = {look: /Dock-Item|DockBase|^Docked/, yaw: 72, pitch: 38, fill: 0.85}
     cladCam = {look: 'clad', yaw: 214, pitch: 64, fill: 0.95}
+    stripCam = {look: 'strip', yaw: 112, pitch: 36, fill: 0.7, hide: 'dock'}   # from the front, the dock left out
     s42 = @seat[1]                              # the black marker
     s44 = @seat[3]                              # the knife
     # the empty head: K as it is (the key turning in its keyhole), its motor in full (the FFC and its holder out of
     # the way), then see-through: Family Mart's chime, K on the bass (only with no tool on, the key open), the
     # melody shaken in place; it ends locked (in the toolhead camera chapter, after the marker's return)
-    keyShot = (s) => {label: 'key ♪', cam: {look: /Limn-Toolchanger-Head|plot-lock|plot-linear-gear/, yaw: 62, pitch: 22, fill: 0.62, clip: 34}, steps: [
+    keyShot = (s) => {label: 'key ♪', cam: {look: /Limn-Toolchanger-Head|plot-lock|plot-linear-gear/, yaw: 62, pitch: 22, fill: 0.62, hide: 'dock'}, steps: [
       ['move', back(s)], ['kshow', 1, 0.6], ['k', K_LOCK], ['wait', 0.3], ['k', K_OPEN], ['wait', 0.4],
       ['ghost', 0.86, 0.8], ['wait', 0.3], ['tune', 'fmart'], ['wait', 0.4], ['k', K_LOCK],
       ['wait', 0.2], ['ghost', 0, 0.7], ['kshow', 0, 0.6], ['move', @start]]}
@@ -186,11 +190,11 @@ module.exports =
     # camera takes the sheet picture by picture, the screen stitches them; the drawing goes over the scan; Plot: the
     # teal Posca (43), then the black marker (42) draw it on the print, lined up; tool changes and plots time-lapsed
     s43 = @seat[2]
-    mapCam = {look: 'map', yaw: 96, pitch: 56, fill: 0.9, clip: 75}   # from the front (the map reads from there)
-    scanCam = {look: 'map', yaw: 100, pitch: 52, fill: 0.62, clip: 75}
+    mapCam = {look: 'map', yaw: 96, pitch: 56, fill: 0.9, hide: 'dock'}   # from the front (the map reads from there)
+    scanCam = {look: 'map', yaw: 100, pitch: 52, fill: 0.62, hide: 'dock'}
     frontSheet = {look: /^Composant5|Vacuum bed body/, yaw: 96, pitch: 68, fill: 0.84}   # over the dock, its pens
-    crossCam = {look: 'lens', yaw: 96, pitch: 30, fill: 0.75, clip: 40}
-    findCam = {look: 'field', yaw: 96, pitch: 26, fill: 0.8, clip: 40}
+    crossCam = {look: 'lens', yaw: 96, pitch: 30, fill: 0.75, hide: 'dock'}
+    findCam = {look: 'field', yaw: 96, pitch: 26, fill: 0.8, hide: 'dock'}
     camFind = (k) => [                          # the camera over a pen's cross, its LEDs on, the crosshair finds it
       ['move', camAt(@aims[k].at)], ['lamp', 1, 0.4], ['aim', k, true], ['scan', 1, 0.9], ['lock', 1, 0.15],
       ['wait', 0.7], ['lamp', 0, 0.4], ['lock', 0, 0.01], ['scan', 0, 0.01], ['aim', 0, true]]
@@ -204,18 +208,18 @@ module.exports =
         ['stitch', 1, 0.7], ['wait', 0.3], ['uiBig', 1, 0.5], ['cursor', 2, 0.45], ['place', 1, 1.1], ['wait', 0.4],
         ['cursor', 3, 0.45], ['click', 2], ['wait', 0.3], ['ui', 0, 0.4], ['uiBig', 0, 0.01], ['place', 0, 0.01],
         ['cursor', 0, 0.01]]}
-      {label: 'pick', cam: dockCam, steps: [['focus', 2]].concat paced(1 / 3, pickAt(s43, 2))}
+      {label: 'pick', cam: dockCam, steps: [['focus', 2]].concat change pickAt(s43, 2)}
       # each pen against the camera that scanned the print: its cross in the margin as sent, the camera over it,
       # found; then its lines where they belong on the print
-      {label: 'cross', cam: crossCam, steps: paced(1 / 3, homed).concat crossAt(@aims[2].at..., 3, true)}
+      {label: 'cross', cam: crossCam, steps: change(homed).concat crossAt(@aims[2].at..., 3, true)}
       {label: 'camera', cam: findCam, steps: camFind(2)}
       {label: 'plot', cam: mapCam, steps: @mapPlotSteps('43')}
-      {label: 'swap', cam: dockCam, steps: paced(1 / 3, returnAt(s43, 2).concat [['focus', 1]], pickAt(s42, 1))}
-      {label: 'cross', cam: crossCam, steps: paced(1 / 3, homed).concat crossAt(@aims[3].at..., 3, true)}
+      {label: 'swap', cam: dockCam, steps: change returnAt(s43, 2).concat([['focus', 1]], pickAt(s42, 1))}
+      {label: 'cross', cam: crossCam, steps: change(homed).concat crossAt(@aims[3].at..., 3, true)}
       {label: 'camera', cam: findCam, steps: camFind(3)}
       {label: 'plot', cam: mapCam, steps: @mapPlotSteps('42')}
-      {label: 'write', cam: {look: 'maptitle', yaw: 96, pitch: 44, fill: 0.8, clip: 60}, steps: @mapTitleSteps(DRAW)}
-      {label: 'return', cam: dockCam, steps: paced(1 / 3, returnAt(s42, 1).concat [['move', @start]])}
+      {label: 'write', cam: {look: 'maptitle', yaw: 96, pitch: 44, fill: 0.8, hide: 'dock'}, steps: @mapTitleSteps(DRAW)}
+      {label: 'return', cam: dockCam, steps: change returnAt(s42, 1).concat([['move', @start]])}
       {label: 'sheet out', cam: frontSheet, steps: [
         ['a5', 1, 1.6], ['vac', 0, 0.8], ['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
     ]
@@ -223,7 +227,7 @@ module.exports =
     # ArUco marks (where the card lies); seven Poscas, five from the dock (the knife's holder holds one): each draws
     # its cross on the dark patch as sent, the camera finds it, then its part where it belongs, each pen faster; the
     # last two go into the first two holders by hand. The New Year fanfare; the frame off (the page's still)
-    cardCam = {look: 'card', yaw: 96, pitch: 56, fill: 0.92, clip: 75}
+    cardCam = {look: 'card', yaw: 96, pitch: 56, fill: 0.92, hide: 'dock'}
     heldCam = {look: 'card', yaw: 96, pitch: 76, fill: 0.56}
     glance = (k) => [                           # camFind, quicker: the pens after the first
       ['move', camAt(@aims[k].at)], ['lamp', 1, 0.15], ['aim', k, true], ['scan', 1, 0.35], ['lock', 1, 0.1],
@@ -235,16 +239,17 @@ module.exports =
         {label: 'sheet', chapter: 'card', cam: frontSheet, steps: [
           ['chapter', 'card'], ['cprint'], ['wait', 0.3], ['paper', 0, 1.8], ['vac', 1, 0.4], ['a5', 0, 2.0, 'frame'],
           ['wait', 0.2]]}
-        {label: 'marks', cam: {look: 'marks', yaw: 96, pitch: 62, fill: 0.92, clip: 75}, steps: @cardMarkSteps(camAt)}
-        {label: 'pick', cam: dockCam, steps: [['focus', 0]].concat paced(1 / 3, pickAt(seats[0], 0))}
-        {label: 'cross', cam: crossCam, steps: paced(1 / 3, homed).concat crossAt(@aims[4].at..., 1.5, true)}
+        {label: 'marks', cam: {look: 'marks', yaw: 96, pitch: 62, fill: 0.92, hide: 'dock'}, steps: @cardMarkSteps(camAt)}
+        {label: 'pick', cam: dockCam, steps: [['focus', 0]].concat change pickAt(seats[0], 0)}
+        {label: 'cross', cam: crossCam, steps: change(homed).concat crossAt(@aims[4].at..., 1.5, true)}
         {label: 'camera', cam: findCam, steps: camFind(4)}
         # its first strokes as limn draws them, from the side (from the front the docked pens hide the head there)
         {label: 'draw', cam: {look: 'touch', yaw: 40, pitch: 48, fill: 0.85}, steps: @cardRealSteps(0, 5, DRAW)}
         {label: 'draw', cam: cardCam, steps: @cardLapseSteps(0, 3, 5)}
       ]
       for k in [1...7]
-        r = if k < 5 then 1 / 6 else 1 / 10    # faster pen by pen
+        r = if k < 5 then 1 / 6 else 1 / 10    # its cross and lines: faster pen by pen
+        late = k >= 5                           # the last two: their tool changes time-lapsed too
         swap = [['focus', slots[k]]].concat pickAt(seats[k], slots[k])
         if k is 5                               # the first two holders' pens done: the next two in, by hand
           out.push {label: 'by hand', cam: dockCam, steps: paced(r, returnAt(seats[4], 4)).concat [
@@ -252,12 +257,13 @@ module.exports =
             ['say', null]]}
         else
           swap = returnAt(seats[k - 1], slots[k - 1]).concat swap
-        out.push {label: 'swap', cam: dockCam, steps: paced(r, swap)}
-        out.push {label: 'draw', cam: cardCam, steps: paced(r, homed.concat crossAt(@aims[4 + k].at..., 1.5, true),
-          glance(4 + k), @cardLapseSteps(k, (if k < 5 then 2.2 else 1.4)))}
+        out.push {label: 'swap', cam: dockCam, steps: (if late then paced(r, swap) else change swap)}
+        out.push {label: 'draw', cam: cardCam, steps: (if late then paced(r, homed) else change homed).concat(
+          paced(r, crossAt(@aims[4 + k].at..., 1.5, true).concat(glance(4 + k),
+            @cardLapseSteps(k, (if late then 1.4 else 2.2)))))}
       out.concat [
         {label: 'draw ♪', cam: cardCam, steps: [['move', {pen: 8}], ['wait', 0.6], ['tune', 'fanfare'], ['wait', 0.4]]}
-        {label: 'return', cam: dockCam, steps: paced(1 / 3, returnAt(seats[6], 1).concat [['move', @start]])}
+        {label: 'return', cam: dockCam, steps: change returnAt(seats[6], 1).concat([['move', @start]])}
         # the frame off: the card whole, from over the dock (the page's still)
         {label: 'frame off', name: 'held', cam: heldCam, steps: [['a5', 1, 1.6], ['wait', 0.8]]}
         {label: 'sheet out', cam: heldCam, steps: [
@@ -268,30 +274,33 @@ module.exports =
       # then: the A5 frame holds the sheet flat
       {label: 'clad', chapter: 'toolhead camera', cam: sheetCam, steps: [
         ['chapter', 'board'], ['clad'], ['paper', 0, 2.0], ['wait', 0.6], ['a5', 0, 2.2, 'frame'], ['flat', 1, 0.3], ['wait', 0.3]]}
-      {label: 'pick', cam: dockCam, steps: [['focus', 1]].concat paced(1 / 3, pickAt(s42, 1).concat homed)}
+      {label: 'pick', cam: dockCam, steps: [['focus', 1]].concat change pickAt(s42, 1).concat(homed)}
       # no camera on the head yet: the marker's XY by the strip on the A5 frame (strip.coffee), as the knife's later
-      {label: 'strip', cam: {look: 'strip', yaw: 230, pitch: 30, fill: 0.8, clip: 20}, steps: @stripSteps(rest, false)}
-      # a few strokes as limn makes them, then the rest as a time-lapse
-      {label: 'plot', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92, sway: 4}, steps: [['found', 0, 0.3], ['rim', 0]].concat @pcbReal(), [
+      {label: 'strip', cam: stripCam, steps: @rimSteps(rest, ((s) -> paced(1 / 4, s)))}
+      # the first strokes as limn plotted them before there was a mesh: touched along their way, then drawn; the rest as a
+      # time-lapse, the touches it takes with it
+      {label: 'touches', cam: {look: 'strokes', yaw: 104, pitch: 42, fill: 0.86, hide: 'dock'},
+      steps: [['found', 0, 0.3], ['rim', 0]].concat @touchSteps(@realN, 10, rest)}
+      {label: 'plot', cam: {look: 'clad', yaw: 104, pitch: 58, fill: 0.86, sway: 4, hide: 'dock'}, steps: [
         ['lapse', 1, 9], ['move', {pen: 8}]]}
-      {label: 'return', cam: dockCam, steps: paced(1 / 3, returnAt(s42, 1))}
+      {label: 'return', cam: dockCam, steps: change returnAt(s42, 1)}
       keyShot s42
       {label: 'etch', cam: cladCam, steps: [['resist'], ['wait', 0.4], ['etch', 1, 2.8], ['wait', 0.5]]}
       # Kapton over both boards: a strip across the LED board, two across the main board, their ends taped down
       # past the clad
       {label: 'kapton', cam: cladCam, steps: [['kapton', 1, 2.4], ['wait', 0.5]]}
-      {label: 'pick', cam: dockCam, steps: [['focus', 3]].concat paced(1 / 3, pickAt(s44, 3))}
+      {label: 'pick', cam: dockCam, steps: [['focus', 3]].concat change pickAt(s44, 3)}
       # the knife: home; where it lands, by the XY strip on the A5 frame (strip.coffee); then the first window in
       # real time, close (the blade turns at each corner), the rest as a time-lapse
-      {label: 'cut', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92}, steps: homed}
-      {label: 'strip', cam: {look: 'strip', yaw: 230, pitch: 30, fill: 0.8, clip: 20}, steps: @stripSteps(rest, true, true)}
+      {label: 'cut', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92}, steps: change homed}
+      {label: 'strip', cam: stripCam, steps: @stripSteps(rest, true, true)}
       {label: 'cut', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92}, steps: [['found', 0, 0.3], ['rim', 0]].concat(
         if knifeAt then [['move', {X: knifeAt[0][0], Y: knifeAt[0][1], pen: 3}]] else [])}
-      {label: 'cut', cam: {look: 'knife', yaw: 230, pitch: 34, fill: 0.85, clip: 30}, steps: (if knifeAt then [
+      {label: 'cut', cam: {look: 'knife', yaw: 112, pitch: 34, fill: 0.7, hide: 'dock'}, steps: (if knifeAt then [
         ['blade', first[0], first[1]], ['move', {pen: 0}], ['line', knifeAt, 2], ['move', {pen: 1.2}]] else [])}
       {label: 'cut', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92, sway: 4}, steps: [
         ['klapse', 1, 6], ['move', {pen: 8}]]}
-      {label: 'return', cam: dockCam, steps: paced(1 / 3, returnAt(s44, 3).concat [['move', @start]])}
+      {label: 'return', cam: dockCam, steps: change returnAt(s44, 3).concat([['move', @start]])}
       # the excess peeled off by hand: the windows come off, the pads show; then the boards are cut out, the parts go on
       {label: 'peel', cam: cladCam, steps: [
         ['wipe'], ['peel', 1, 2.4], ['wait', 0.3], ['cut', 1, 1.0], ['parts', 1, 2.6], ['wait', 0.8]]}
@@ -301,7 +310,7 @@ module.exports =
         ['top21', 0, 1.0], ['mod', 1, 0.9], ['flyMain', 1, 2.2], ['wait', 0.6], ['top242', 1, 1.1], ['wait', 0.6]]}
       # the LED board and the camera under the carriage, in its mount: the camera is the small black tip; its four
       # LEDs light
-      {label: 'camera', cam: {look: 'tip', yaw: 150, pitch: -32, fill: 0.7, clip: 12}, steps: [
+      {label: 'camera', cam: {look: 'tip', yaw: 150, pitch: -32, fill: 0.7, hide: 'under'}, steps: [
         ['flyHead', 1, 2.4], ['spot', 1, 0.4], ['wait', 1.8], ['lamp', 1, 0.4], ['wait', 1.0], ['lamp', 0, 0.4],
         ['spot', 0, 0.3]]}
       {label: 'sheet out', cam: sheetCam, steps: [
@@ -322,8 +331,8 @@ module.exports =
         ['cellSolo', 1, 0.8], ['gaugeSpot', 1, 0.4], ['wait', 1.4], ['gaugeSpot', 0, 0.4],
         ['press', 1, 0.9], ['wait', 0.7], ['press', 0, 0.9], ['wait', 0.3], ['press', 1, 0.9], ['wait', 0.7],
         ['press', 0, 0.9], ['wait', 0.3], ['cellSolo', 0, 0.6]]}
-      {label: 'pick', cam: dockCam, steps: pickAt(s41, 0)}
-      {label: 'home', cam: {look: 'machine', yaw: 150, pitch: 46, fill: 0.92}, steps: homed}
+      {label: 'pick', cam: dockCam, steps: change pickAt(s41, 0)}
+      {label: 'home', cam: {look: 'machine', yaw: 150, pitch: 46, fill: 0.92}, steps: change homed}
       # a touch: the pen comes down until the cell feels it (its gauges); LIT, on the front under the bumper, reads it
       # (its pixel) while the pen stays down; then touches over the sheet, both in view
       {label: 'touch', cam: {look: 'touch', yaw: 64, pitch: 8, fill: 0.8}, steps: [
@@ -335,7 +344,7 @@ module.exports =
       {label: 'touch', cam: {look: 'cell+lit', yaw: 120, pitch: 34, fill: 0.86}, steps: [].concat(
         (tap(x, y) for [x, y] in touches)..., [['move', {pen: 6}], ['cellSee', 0, 0.3], ['ghost', 0, 0.4],
         ['bumperSee', 0, 0.5]])}
-      {label: 'return', cam: dockCam, steps: returnAt(s41, 0).concat [['move', @start]]}
+      {label: 'return', cam: dockCam, steps: change returnAt(s41, 0).concat([['move', @start]])}
       {label: 'frame off', cam: sheetCam, steps: [['a5', 1, 1.6], ['air', 1, 0.5, 'paper'], ['wait', 1.0]]}
       vacShot
       {label: 'sheet out', cam: sheetCam, steps: [['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
@@ -385,6 +394,8 @@ module.exports =
     @air = @vac = @lid = @lamp = @scan = @lock = @cell = 0
     @cellSee = @gaugeSpot = @bumperSee = @press = @cellSolo = 0
     @found = @stripHits = @kshow = 0
+    @tries = []
+    @touchReset()
     @inLine = false
     @fade = 0                                   # the film faded out (1) between chapters
     @printOn = @ui = @uiBig = @stitch = @place = @cursor = @mlapse = @tiles = @clickN = 0   # (mapplot)
@@ -393,6 +404,7 @@ module.exports =
     @mapAt = [0, 0]
     @paceK = 1                                  # a time-lapse of limn's own steps (`pace`): their lengths times this
     @paceSay = null
+    @changing = false                           # a tool change running (in real time: it may be hurried)
     @aim = 0
     @aimFrom = null
     @tuneSound = null
@@ -416,7 +428,9 @@ module.exports =
 
   after: ->
     @zMesh = (@mesh or 0) * meshAt(@machine.X, @machine.Y)
+    @hurry = false unless @changing             # fast: to the tool change's end, then real time again
     @caption = @paceSay if @paceSay and not @caption
+    @caption = "time-lapse ×#{@hurryRate}" if @hurry and not @caption
     @caption = c if (c = @flexCaption())       # what LIT reads, and how much the bend is drawn bigger
     for a in ['X', 'Y']                         # the X and Y endstops (micro switches at 0): pressed, let go
       was = @atStop?[a] ? false
@@ -554,6 +568,9 @@ module.exports =
       when 'rim' then @stripHits = step[1]      # the XY strip: rims touched so far (0: none shown)
       when 'chapter' then @chapterState step[1]
       when 'rewind' then @rewind u
+      when 'try' then (if step[1] then (@tries ?= []).push step[1] else @tries = []) if u >= 1   # a rim's touches
+      when 'scout' then @scoutOn = step[1]      # a stroke's touches shown (touches)
+      when 'touched' then @touchedN = step[1]
       when 'blade' then @bladeAim step[1], step[2] if u >= 1   # the knife's blade along its first side
       when 'wipe' then @lineClear() if u >= 1   # the knife's cuts: they go with the windows
       when 'clad' then @cladOn = 1              # the sheet that comes in carries the clad
@@ -584,10 +601,12 @@ module.exports =
       when 'pace'                               # limn's own steps faster from here (1: real time again)
         @paceK = step[1]
         @paceSay = if step[1] < 1 then "time-lapse ×#{Math.round 1 / step[1]}" else null
+      when 'change' then @changing = step[1] is 1   # a tool change starts, ends
       when 'clear'
         if u >= 1
           @sucked = false                       # a new sheet: not flattened yet
           @flat = 0
+          @touchReset()
           @cladOn = 0                           # (the clad goes with its sheet, and so does a print)
           @printOn = @tiles = @cardPrint = @marksFound = 0
           @lineClear()

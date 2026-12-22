@@ -112,8 +112,26 @@ load = (el) ->
         demos.appendChild a
         a
     demos.hidden = chapters.length < 2
+  # over the controls while a tool change runs: 'fast' hurries that one, then real time again
+  fast = document.createElement 'button'
+  fast.type = 'button'
+  fast.className = 'hero-fast'
+  fast.title = 'this tool change faster'
+  fast.addEventListener 'click', ->
+    hero.hurry = not hero.hurry
+    hero.player.play true if hero.hurry and not hero.player.playing
+    fastShow()
+  fastShow = ->
+    fast.classList.toggle 'on', !!hero.changing
+    if fast.dataset.hurry isnt String(!!hero.hurry)
+      fast.dataset.hurry = !!hero.hurry
+      fast.setAttribute 'aria-pressed', !!hero.hurry
+      fast.textContent = if hero.hurry then 'real time' else "fast ×#{hero.hurryRate}"
+  fastShow()
+  el.appendChild fast
   hero.onTick = ->
     scrub.update()
+    fastShow()
     if demos
       now = hero.chapterNow()
       a.classList.toggle 'on', a.textContent is now for a in links

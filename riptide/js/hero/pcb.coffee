@@ -20,8 +20,10 @@ CLAD = [97.2, 93.4, 177.2, 128.4]               # the clad, KiCad mm (x0, y0, x1
 PCB_ID = 49000                                  # part ids: the clad, then each board
 HOP = 1.2                                       # mm the marker lifts between strokes (limn's pcb preset)
 LAPSE = 9                                       # film s for the time-lapse (all but the first strokes)
-REAL = 4                                        # strokes drawn in real time first
-MARKER = /^Docked: Tool 42:/                    # the black marker, in the second holder all along (its blue: black)
+SHOWN = [700, 710, 736]                         # strokes drawn in real time first, their touches before them: in one
+                                                # pour, a 20 mm line, the next one over it, a longer one (camboard.json)
+REAL = SHOWN.length
+INK_F = 10                                      # mm/s, a marker on copper (F600: it takes no ink in, as paper does)
 CUT_LAPSE = 6                                   # film s for the knife's windows
 CUT_REAL = 34 * 60                              # s: run 15's camera board, all its windows (DIY PCB, 11-26)
 K_Z = [TOP + 0.03, TOP + 0.06]                  # the Kapton over the copper (25 um film + glue, drawn thicker)
@@ -192,9 +194,12 @@ module.exports =
       [@pose.X + dot(d, @axes.X), @pose.Y + dot(d, @axes.Y)]
     @strokes = for s in data.strokes
       (sheetOf(xf(@benchM, [s[i] / 100, -s[i + 1] / 100, 0])) for i in [0...s.length] by 2)
+    @strokes = (@strokes[i] for i in SHOWN).concat(s for s, i in @strokes when i not in SHOWN)
+    @realN = REAL
+    @scoutInit()
     @lapseLen = lens @strokes[REAL..]           # the time-lapse: the strokes after the first REAL, end to end
     ink = @lapseLen[@lapseLen.length - 1]
-    real = ink / 50 + (@strokes.length - REAL) * (4 * HOP / 5 + 0.25)   # F3000, Z hops at 5 mm/s, travel
+    real = ink / INK_F + (@strokes.length - REAL) * (4 * HOP / 5 + 0.25)   # Z hops at 5 mm/s, travel
     @lapseRate = Math.round(real / LAPSE / 10) * 10
     if data.kapton                              # the knife's windows, the same way
       cuts = for c in data.kapton.cuts
@@ -247,21 +252,6 @@ module.exports =
       onBoard = new Mesh
       slab onBoard, (ringsOf r for r in poly), za, zb, KAPTON, B.id, 1.2, false for poly in K.board[name] or []
       B.kapton = upload gl, onBoard
-    return
-
-  # the marker: tool 42's pen, its blue (cap, ends, stripes) black; its ink black too (paint's INKS)
-  markerPrep: (meshes) ->
-    return if @probing                          # (part ids are records then)
-    for name, mesh of meshes when MARKER.test(name.replace(/^(see:)?tool:/, ''))
-      C = mesh.view 'c'
-      K = mesh.view 'k'
-      for i in [0...K.length]
-        part = @meta.parts[K[i]]
-        continue unless part and /^PEN /.test part.n
-        [r, g, b] = [C[i * 3], C[i * 3 + 1], C[i * 3 + 2]]
-        if b > r + 25 and b > g + 15
-          C[i * 3] = C[i * 3 + 1] = 30
-          C[i * 3 + 2] = 34
     return
 
   # -- the film's state ------------------------------------------------------------------------------------------------
@@ -341,11 +331,6 @@ module.exports =
       d = 0
     @machine.Z = @zFor 0
     [i, d]
-
-  pcbPath: (pts) ->                             # one stroke as limn plots it: over, down, along, up by HOP
-    [['move', {X: pts[0][0], Y: pts[0][1], pen: HOP}], ['move', {pen: 0}], ['line', pts, 50], ['move', {pen: HOP}]]
-
-  pcbReal: -> [].concat (@pcbPath(s) for s in @strokes[...REAL])...
 
   # -- where things are ------------------------------------------------------------------------------------------------
   boardM: (name, T) ->                          # a board on the sheet, on its way, or on the head

@@ -172,7 +172,7 @@ module.exports =
   overlays: (toon) ->                           # light and air, on top: colour only, no outlines
     gl = @gl
     @dyn ?= {air: new Dyn(gl), clear: new Dyn(gl), marks: new Dyn(gl), glow: new Dyn(gl), touch: new Dyn(gl),
-             strip: new Dyn(gl), card: new Dyn(gl)}
+             strip: new Dyn(gl), card: new Dyn(gl), ground: new Dyn(gl), dots: new Dyn(gl)}
     toon.clear =>
       if @glowDraw                              # the HAT's LEDs add light round themselves
         toon.blend true
@@ -200,7 +200,9 @@ module.exports =
         toon.alpha @lamp
         toon.draw @dyn.marks.set(marks)
         toon.alpha 1
-      if (@stripHits or 0) > 0 or (@found or 0) > 0.01   # the XY strip: the rims touched, the middle found
+      toon.blend false
+      @touchMarks toon, @dyn if @strokes        # the touches along the marker's strokes (touches)
+      if (@stripHits or 0) > 0 or (@found or 0) > 0.01 or @tries?.length  # the XY strip: the rims touched, the middle found
         toon.blend false
         found = new Mesh
         @stripBuild found

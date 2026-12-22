@@ -1,7 +1,7 @@
 # cardplot: the card chapter: limn's "Joyeux Noël" ring card, as filmed for YouTube (tools/cardplot.py in
 # /models/cad/limn/hero -> cardplot.json): a dark inkjet print with four ArUco marks the tool camera finds first, a
-# dark patch in the margin for each pen's check cross, and seven Poscas: five in the dock (the knife's holder holds a
-# pen for the cards: tool 43's holder drawn there), the last two put into the first holders by hand once those are
+# dark patch in the margin for each pen's check cross, and seven Poscas: five in the dock (tool 43, its holder and
+# its Posca, drawn in every slot), the last two put into the first holders by hand once those are
 # done (filmed, the pens went one at a time: the wind dried them). Each pen's cap in its colour. Methods of Hero.
 
 {sub, add, M4} = require 'vec'
@@ -64,16 +64,20 @@ module.exports =
     @card.pens['c' + k] = p.paths for p, k in data.pens
     @cardClone()
 
-  # the fifth pen: tool 43's holder and pen, drawn in the knife's slot (44) while the card is made
+  # the card's pens are Poscas, all of them: tool 43 (its holder, its Posca) drawn in the dock's other slots too
   cardClone: ->
     t43 = (t for t in @tools when /Tool 43/.test t.name)[0]
     g43 = (g for g in @groups when g.name is t43?.name)[0]
-    return unless t43 and g43 and @dock[3] and @dock[2]
-    base = sub @dock[3], @dock[2]
-    @clone = Object.assign {}, t43, {name: 'tool:card 44', label: 'card 44', base, at: base.slice(), rel: [0, 0, 0],
-                                     carried: false, home: false}
-    @tools.push @clone
-    @groups.push {name: @clone.name, draw: g43.draw}
+    return unless t43 and g43 and @dock[4] and @dock[2]
+    @cardTools = for c, k in @dock
+      if k is 2 then t43
+      else
+        base = sub c, @dock[2]
+        t = Object.assign {}, t43, {name: "tool:card #{41 + k}", label: "card #{41 + k}", base, at: base.slice(),
+                                    rel: [0, 0, 0], carried: false, home: false}
+        @tools.push t
+        @groups.push {name: t.name, draw: g43.draw}
+        t
     @capOf = {}                                 # each pen's cap (posted on its back): it wears the pen's colour
     for t in @tools when t.th7 or t.carried
       caps = (p for p, k in @meta.parts when @groupOfPart[k] is t.name and /: cap/.test p.n)
@@ -85,22 +89,22 @@ module.exports =
           lo[a] = Math.min lo[a], p.b[a]
           hi[a] = Math.max hi[a], p.b[a + 3]
       @capOf[t.name] = {lo, hi}
-    @capOf[@clone.name] = @capOf[t43.name]
+    @capOf[t.name] = @capOf[t43.name] for t in @cardTools
     @capGl = {}
 
-  cardReset: ->                                 # the film's start: no card, the knife in its holder
+  cardReset: ->                                 # the film's start: no card, the dock's own tools
     @cardOn = @cardPrint = @marksFound = @hand = 0
     @penCol = @handTool = null
-    if @clone
-      @clone.at = @clone.base.slice()
-      @clone.rel = [0, 0, 0]
-      @clone.carried = false
+    for t in @cardTools or [] when t.base
+      t.at = t.base.slice()
+      t.rel = [0, 0, 0]
+      t.carried = false
+    return
 
-  cardChapter: (name) ->                        # the card's chapter: five pens in the dock, the knife out of it
-    @cardOn = if name is 'card' and @clone then 1 else 0
+  cardChapter: (name) ->                        # the card's chapter: five Poscas in the dock
+    @cardOn = if name is 'card' and @cardTools then 1 else 0
     return unless @cardOn
-    k = @slot.indexOf @bladeOf()
-    @slot[k] = @clone if k >= 0
+    @slot = @cardTools.slice()
     @penCol = {}
     @penCol[t.name] = @card.cols[i] for t, i in @slot when t
 
@@ -122,20 +126,18 @@ module.exports =
     T[t.name] = M4.translate add(t.at, [0, 0, HAND_UP * Math.sin(Math.PI * @hand)])
 
   cardSeeing: (s) ->
-    return unless @clone
-    if @cardOn
-      k = @bladeOf()
-      s[k.name] = 0 if k
-      s.blade = 0
-    else
-      s[@clone.name] = 0
+    return unless @cardTools
+    for t in @tools                             # the dock's own tools, or the card's
+      theirs = t in @cardTools
+      if (if @cardOn then not theirs else t.base) then s[t.name] = 0
+    s.blade = 0 if @cardOn
     return
 
   cardDraw: (toon, T) ->                        # the print with the sheet; the caps in their pens' colours
     return unless @card
     toon.draw @cardGl, T.paper if @cardPrint
     return unless @cardOn and @penCol
-    for t, i in @tools when (c = @penCol[t.name]) and (cap = @capOf[t.name]) and T[t.name]
+    for t, i in @tools when (c = @penCol[t.name]) and (cap = @capOf[t.name]) and T[t.name] and not @leftOut(@hiding, t.name)
       G = @capGl[t.name] ?= {dyn: new Dyn(@gl), key: null}
       key = c.join ','
       if G.key isnt key                         # a cylinder round the cap, a hair over it

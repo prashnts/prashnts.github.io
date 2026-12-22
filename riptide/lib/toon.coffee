@@ -1,10 +1,11 @@
 # toon: an outlined, flat-tone WebGL2 renderer. The scene is drawn once into colour + (part id, normal) + depth;
 # a post pass outlines where the part, the depth or the facing changes, smooths with ss x ss samples, and casts a
-# soft ground shadow. Orthographic camera {at, yaw, pitch, zoom (half height, mm), clip, cf}: clip cuts away what is
-# nearer than `clip` mm in front of `at`; cf (0..1) fades that cut in, drawing the cut view under the whole one.
+# soft ground shadow. Orthographic camera {at, yaw, pitch, zoom (half height, mm), hide, cf}: hide: some of the scene
+# is left out (whole parts, never cut open: the scene knows which); cf (0..1) fades them out, drawing the view
+# without them under the whole one.
 #
 #   toon = new Toon gl; toon.resize cw, ch, ss
-#   toon.frame cam, size, scene, ground   ->   scene(toon) draws with toon.draw(d, model) and toon.clear(fn)
+#   toon.frame cam, size, scene, ground   ->   scene(toon, without) draws with toon.draw(d, model) and toon.clear(fn)
 
 {IDENT, add, scale, unit, M4, basis} = require 'vec'
 {compile} = require 'glmesh'
@@ -184,21 +185,21 @@ class Toon
   # the whole frame; ground = {at: [x, y, z], r: [rx, ry]}: the shadow's ellipse on the floor (or null)
   frame: (cam, size, scene, ground) ->
     @seed = ((@seed or 0) + 1) % 4096           # the grain moves every frame
-    cf = if cam.clip then (cam.cf ? 1) else 0
+    cf = if cam.hide then (cam.cf ? 1) else 0
     if 0.002 < cf < 0.998
-      @pass cam, size, cam.clip, scene, ground, 1
-      @pass cam, size, 0, scene, ground, 1 - cf
+      @pass cam, size, true, scene, ground, 1
+      @pass cam, size, false, scene, ground, 1 - cf
     else
-      @pass cam, size, (if cf >= 0.998 then cam.clip else 0), scene, ground, 1
+      @pass cam, size, cf >= 0.998, scene, ground, 1
     return
 
-  pass: (cam, size, clip, scene, ground, mix) ->  # mix < 1: drawn over what the canvas has, that much
+  pass: (cam, size, without, scene, ground, mix) ->  # mix < 1: drawn over what the canvas has, that much
     gl = @gl
     {dir, right, up} = basis cam.yaw, cam.pitch
     @dir = dir
     eye = add cam.at, scale(dir, size * 2)
     far = size * 4
-    near = if clip then Math.max(1, size * 2 - clip) else 1
+    near = 1
     view = M4.lookAt eye, cam.at, [0, 0, 1]
     aspect = @cw / @ch
     vp = M4.mul M4.ortho(cam.zoom * aspect, cam.zoom, near, far), view
@@ -226,7 +227,7 @@ class Toon
     gl.uniform1f u.uAlpha, 1
     gl.uniform4f u.uCut, 0, 0, 0, 1
     gl.uniform3fv u.uLamp, @lamps
-    scene this
+    scene this, without
     gl.bindVertexArray null
 
     gl.bindFramebuffer gl.FRAMEBUFFER, null

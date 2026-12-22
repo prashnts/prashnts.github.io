@@ -147,7 +147,7 @@ module.exports =
     @volume = v
     @snd?.out.gain.setTargetAtTime VOLUME * v * (@ducked ? 1), @snd.ctx.currentTime, 0.05
 
-  fastForward: -> (@paceK or 1) < 1 or @lapsing   # a time-lapse: quieter, no beeps
+  fastForward: -> (@paceK or 1) < 1 or @lapsing or @hurry   # a time-lapse: quieter, no beeps
 
   running: (going) ->                              # the player: frames come (or not); the sound with them
     @runs = going
@@ -159,7 +159,9 @@ module.exports =
     @snd?.ctx.close?() unless @snd?.ctx instanceof OfflineAudioContext
     @snd = @voices = null
 
-  sfx: (kind, gain) -> @snd.hit kind, (gain ? 1) * (if @fastForward() then 0.3 else 1) if @snd and @live
+  sfx: (kind, gain) ->                          # a time-lapse: a third as loud (they go through the ducked output:
+    return unless @snd and @live                # what it takes off already is given back)
+    @snd.hit kind, (gain ? 1) * (if @fastForward() then 0.3 / (@ducked ? 1) else 1)
 
   beeps: (list) ->                              # LIT's piezo, as M300 plays: each tone, then as long a silence
     return unless @snd and @live and not @fastForward()
