@@ -63,6 +63,7 @@ load = (el) ->
   pcb = if el.dataset.pcb and not opts.probe then fetch(el.dataset.pcb).then((r) -> r.json()).catch(-> null) else null
   map = if el.dataset.map and not opts.probe then fetch(el.dataset.map).then((r) -> r.json()).catch(-> null) else null
   card = if el.dataset.card and not opts.probe then fetch(el.dataset.card).then((r) -> r.json()).catch(-> null) else null
+  tune = if el.dataset.tune then fetch(el.dataset.tune).then((r) -> r.json()).catch(-> null) else null   # (build.coffee)
   meta = await (await fetch base + '.json').json()
   res = await fetch base + '.bin'
   buf = await new Response(res.body.pipeThrough(new DecompressionStream 'gzip')).arrayBuffer()
@@ -71,7 +72,7 @@ load = (el) ->
   opts.map = await map
   opts.card = await card
   own = ownStored()
-  opts.tune = own.tune if own?.on
+  opts.tune = if own?.on then own.tune else await tune
   hero = new Hero el, meta, new Int16Array(buf), opts
   boards = ->                                   # the boards in full (without them: boxes)
     return unless el.dataset.boards

@@ -2,6 +2,8 @@
 #   coffee build.coffee            build once
 #   coffee build.coffee --serve    build, serve on :4282 (PORT),
 #                                  rebuild + reload on changes
+#   LIMN_TUNE=<file> ... --serve   with a tune of one's own on /limn (as limn-tune.json,
+#                                  js/hero/index.coffee); a plain build never takes it
 #
 # markup/*.pug -> <name>.html (with the vitae from demi), styles -> css/app.css,
 # riptide/*.coffee -> js/app.js, riptide/js/*.coffee -> js/<name>.js, riptide/js/<name>/
@@ -20,6 +22,7 @@ moment = require 'moment'
 SRC = 'riptide'
 OUT = 'public'
 SERVE = '--serve' in process.argv
+TUNE = if SERVE and process.env.LIMN_TUNE and fs.existsSync process.env.LIMN_TUNE then process.env.LIMN_TUNE
 
 {renderVita} = require './demi'
 
@@ -113,7 +116,9 @@ build = ->
   t = Date.now()
   fs.rmSync OUT, recursive: yes, force: yes
   fs.cpSync "#{SRC}/assets", OUT, recursive: yes
+  fs.copyFileSync TUNE, "#{OUT}/etc/limn-hero/tune.json" if TUNE
   pages
+    tune: if TUNE then '/etc/limn-hero/tune.json'
     vita: renderVita "#{SRC}/vita-fr.yaml", 'fr'
     vita_en: renderVita "#{SRC}/vita.yaml", 'en'
     _now: moment()
