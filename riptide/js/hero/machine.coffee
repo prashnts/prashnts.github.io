@@ -7,7 +7,7 @@
 {Toon} = require 'toon'
 {Film} = require 'film'
 {GREEN, STEEL, KEEP, NOT_PLASTIC, PAINT, FILLS, INKS, GHOST, CELL, EXTRA_ID, PAPER_T, CLAD_TOP,
- BLADE_DOWN, BEND, KSHOW} = require 'paint'
+ BLADE_DOWN, BEND, KSHOW, MARK_INK} = require 'paint'
 
 SWITCH_LIFT = 22 * Math.PI / 180                # K's switch lever, up on the rack (its proven climb, 12-12)
 LIFT = 220                                      # mm a head top (or the camera's parts) goes up, out of the shot, to
@@ -298,6 +298,7 @@ class Hero
     sink = new Sink
     meshes = {}
     @groupOfPart = []
+    @inkPal = @palette.findIndex (c) -> String(c) is String(MARK_INK)    # shallow engravings (hero_fc.py's markings)
     @dockItems = {}
     for p, k in @meta.parts
       label = @meta.groups[p.g]
@@ -316,7 +317,7 @@ class Hero
       diag = length sub(p.b[3..5], p.b[0..2])
       # coplanar faces of two parts: the smaller part wins, and every part a little differently, so one always does
       bias = Math.min(1, Math.max(0, 1 - Math.log(Math.max(diag, 1)) / Math.log(400))) + (k % 13) * 0.02
-      main = mainColour @s, p.s, p.e
+      main = mainColour @s, p.s, p.e, @inkPal
       mc = @palette[main] or [0, 0, 0]
       white = Math.min(mc...) >= 232 and Math.max(mc...) - Math.min(mc...) <= 16
       paint = null
@@ -339,6 +340,7 @@ class Hero
       emit = (sink, at) =>
         col = @palette[sink.pal]
         col = paint if paint and (whole or sink.pal is main)
+        col = scale (paint or mc), 0.3 if sink.pal is @inkPal    # a marking: as dark as the outlines (toon's ink)
         if fill
           [lo, hi, nz] = sink.range()
           if hi <= top + 0.03 and lo >= top - fill.depth and (hi <= top - 0.03 or nz < 0.3)

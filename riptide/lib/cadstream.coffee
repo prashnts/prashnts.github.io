@@ -80,14 +80,14 @@ recordLength = (s, i) ->                        # int16s in the record at i (see
     when 5 then 4 + s[i + 2] * s[i + 3] * 3
     else throw new Error "record #{s[i]} at #{i}"
 
-mainColour = (s, start, end) ->                 # the palette index most of a part's records use
+mainColour = (s, start, end, skip) ->           # the palette index most of a part's records use (skip: not this one)
   count = {}
   i = start
   while i < end
     count[s[i + 1]] = (count[s[i + 1]] or 0) + 1
     i += recordLength s, i
   best = null
-  for k, n of count when best is null or n > count[best]
+  for k, n of count when +k isnt skip and (best is null or n > count[best])
     best = k
   +best
 

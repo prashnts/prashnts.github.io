@@ -23,6 +23,7 @@ FILLS = [                                       # engravings filled with paint: 
   [/Composant5/, WHITE, 1.2]
   [/Vacuum fan box lid/, MARK, 1.0]
 ]
+MARK_INK = [1, 2, 3]                            # the model's stand-in for a marking engraved too shallow for an outline
 INKS = [[/Micron.*red/i, [204, 26, 31]], [/STABILO.*blue/i, [59, 79, 184]], [/Posca.*teal/i, [31, 138, 138]],   # each
         [/STAEDTLER.*green/i, [13, 140, 69]], [/^Docked: Tool 42:/, [26, 26, 30]],   # its cap's (tools_fc.py); 42:
                                                                                       # the black marker (pcb)
@@ -81,5 +82,5 @@ LIT_PX = {touch: [0x91, 0x3A, 0x1B], idle: [0x13, 0x9, 0x5]}   # LIT's status pi
 module.exports = {GREEN, STEEL, LAVA, WHITE, MARK, KEEP, NOT_PLASTIC, PAINT, FILLS, INKS, GHOST, ALU, NICKEL, PAPER,
   PAPER_T, AIR, LIGHT, CELL, EXTRA_ID, CHROME, LED_ON, SWITCH, ROCKER, RIBBON, RIBBON_RED, CAT6, USBC, FR4, CLAD_CU, COPPER,
   RESIST, TIN, CHIP, LED_BODY, PHOSPHOR, CAP, FERRITE, ZERO_PCB, LENS, SPOT, CLAD_TOP, KAPTON, GAUGE, FOIL, TENSION,
-  SQUEEZE, LIT_PX, BLADE_OFF, BLADE_DOWN, BEND, TAPE, KSHOW,
+  SQUEEZE, LIT_PX, BLADE_OFF, BLADE_DOWN, BEND, TAPE, KSHOW, MARK_INK,
   WIRE_BLACK, WIRE_YELLOW, WIRE_WHITE, WIRE_GREEN}
