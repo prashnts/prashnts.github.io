@@ -84,9 +84,11 @@ class Player
     return unless @playing and @visible and not document.hidden
     dt = if @last? then now - @last else 0
     @last = now
-    @app.tick Math.min(0.1, dt / 1000)         # a stall: the film just waits
-    @measure dt if dt > 0
-    @schedule()
+    try                                         # (a frame that throws is one frame lost, not the film stopped: the
+      @app.tick Math.min(0.1, dt / 1000)       # error still shows in the console). A stall: the film just waits
+      @measure dt if dt > 0
+    finally
+      @schedule()
 
   measure: (ms) ->
     return if ms > 400                          # back from elsewhere, not slowness
