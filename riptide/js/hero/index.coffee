@@ -41,6 +41,12 @@ load = (el) ->
   opts.map = await map
   opts.card = await card
   hero = new Hero el, meta, new Int16Array(buf), opts
+  boards = ->                                   # the boards in full (without them: boxes)
+    return unless el.dataset.boards
+    Promise.all([fetch(el.dataset.boards + '.json').then((r) -> r.json()),
+                 fetch(el.dataset.boards + '.bin').then((r) ->
+                   new Response(r.body.pipeThrough(new DecompressionStream 'gzip')).arrayBuffer())])
+      .then(([m, b]) -> hero.boardsIn m, new Int16Array(b)).then(-> el.dataset.full = 1).catch (e) -> console.warn e
   el.dataset.built = Math.round(performance.now() - t)
   window.limnHero = hero
   toolMode = (q.has('fixed') or q.has('still') or navigator.webdriver) and not q.has('play')
@@ -50,6 +56,7 @@ load = (el) ->
     el.dataset.ready ?= 0
     return
   if toolMode
+    await boards()
     hero.seek (parseFloat(q.get 'still') or 0), true
     hero.draw()
     hero.shown true
@@ -130,6 +137,9 @@ load = (el) ->
   fastShow()
   el.appendChild fast
   hero.onTick = ->
+    if el.dataset.ready and not el.dataset.full?   # after the first view
+      el.dataset.full = 0
+      boards()
     scrub.update()
     fastShow()
     if demos

@@ -166,7 +166,7 @@ class Hero
   # in front of the sheet, seen from the front); 'under': all but the gantry (the head seen from below)
   leftOut: (hide, name) ->
     return false unless hide
-    n = name.replace /^(see|k):/, ''
+    n = name.replace /^(see|k|box|full):/, ''
     return true if n in ['dock', 'lid', 'fan:1', 'fan:2', 'nfc']
     return true if n.startsWith('tool:') and n isnt @carried?.name
     return true if n is 'blade' and not @carried?.knife
@@ -226,6 +226,8 @@ class Hero
       a = 1 - @cellSolo                         # the sheet stay, the pen see-through)
       s[g.name] = Math.min(s[g.name] ? 1, a) for g in @groups when g.name not in ['cell', 'paper']
       s[@carried.name] = 1 - 0.7 * @cellSolo if @carried
+    for g in @groups when (m = g.name.match /^(box|full):(.*)$/) and s[m[2]]?
+      s[g.name] = s[m[2]]                       # (the boards go with the group they are on)
     s
 
   # -- tooling (tools/probe.py): every record seen in these views, with its most pixels in any one view -------------
@@ -307,7 +309,7 @@ class Hero
       if @penReplaced label, p                  # (another pen in its place: pens.coffee)
         meshes[g] ?= new Mesh
         continue
-      mesh = meshes[g] ?= new Mesh
+      mesh = meshes[if @probing then g else @boxedAs p, g] ?= new Mesh
       name = "#{label} / #{p.p} / #{p.n}"
       diag = length sub(p.b[3..5], p.b[0..2])
       # coplanar faces of two parts: the smaller part wins, and every part a little differently, so one always does
@@ -530,8 +532,8 @@ class Hero
           M4.mul(M4.rotate([0, 0, 1], a1 - a0), M4.translate([-P[i - 1][0], -P[i - 1][1], 0]))
     for g in @groups when g.name.startsWith('see:') and not T[g.name]
       T[g.name] = T[g.name[4..]] or IDENT
-    for g in @groups when g.name.startsWith('k:') and not T[g.name]
-      T[g.name] = T[g.name[2..]] or IDENT
+    for g in @groups when not T[g.name] and (m = g.name.match /^(k|box|full):(.*)$/)
+      T[g.name] = T[m[2]] or IDENT
     T
 
   paperMatrix: ->                               # 1: above, on its way down; 0: on the bed; -1: taken away
@@ -679,7 +681,7 @@ Object.defineProperties Hero::,                 # where the film is (tools read 
   shot: get: -> @film.shot
   stepAt: get: -> @film.stepAt
 
-for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink', 'sounds', 'pcb', 'cell', 'strip', 'mapplot', 'cardplot', 'pens', 'touches']
+for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink', 'sounds', 'pcb', 'cell', 'strip', 'mapplot', 'cardplot', 'pens', 'touches', 'boards']
   Object.assign Hero::, require(name)
 
 module.exports = {Hero}
