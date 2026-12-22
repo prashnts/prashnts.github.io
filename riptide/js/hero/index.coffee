@@ -17,6 +17,36 @@ poster = (el, why) ->
   img.style.cssText = 'width: 100%; height: 100%; object-fit: contain; display: block'
   el.appendChild img
 
+# a tune of the visitor's own: five quick taps on the page's title (.hero-name) ask for its file ({shake, shakeOct,
+# bass, credit}, notes as limn's macros write them); it stays in that browser, nothing is sent; five more: off, on
+OWN = 'limn-tune'
+ownStored = -> try JSON.parse localStorage.getItem OWN catch then null
+ownTaps = (el, hero) ->
+  return unless (title = el.querySelector '.hero-name')
+  again = (d) ->                                # the film built again, from the key's shot if the tune is on
+    localStorage.setItem OWN, JSON.stringify d
+    sessionStorage.setItem OWN, 1 if d.on
+    location.reload()
+  file = document.createElement 'input'
+  file.type = 'file'
+  file.accept = '.json,application/json'
+  file.addEventListener 'change', ->
+    return unless file.files[0]
+    try
+      tune = JSON.parse await file.files[0].text()
+      hero.ownTune tune                         # throws if it can't be played: not kept
+      again {on: true, tune}
+    catch e then console.warn 'own tune:', e
+    file.value = ''
+  taps = []
+  title.addEventListener 'click', ->
+    now = performance.now()
+    taps = (t for t in taps when now - t < 2500).concat now
+    return if taps.length < 5
+    taps = []
+    d = ownStored()
+    if d?.tune then again {on: not d.on, tune: d.tune} else file.click()
+
 load = (el) ->
   {Hero} = require 'machine'                    # in here: a module that fails gives the poster too
   {Orbit} = require 'orbit'
@@ -40,6 +70,8 @@ load = (el) ->
   opts.pcb = await pcb
   opts.map = await map
   opts.card = await card
+  own = ownStored()
+  opts.tune = own.tune if own?.on
   hero = new Hero el, meta, new Int16Array(buf), opts
   boards = ->                                   # the boards in full (without them: boxes)
     return unless el.dataset.boards
@@ -94,6 +126,10 @@ load = (el) ->
     seek: (t) ->
       hero.seek t
       hero.player.poke()                        # stopped: the frame drawn all the same
+  ownTaps el, hero
+  if hero.own and sessionStorage.getItem OWN    # just turned on: from the key's shot
+    sessionStorage.removeItem OWN
+    hero.seek hero.film.timeOf 'key'
   # a tune's credit, while it plays: in the page's .hero-credit if it has one (under its logo), else top left
   credit = el.querySelector('.hero-credit') or el.appendChild document.createElement('div')
   credit.setAttribute 'aria-live', 'polite'

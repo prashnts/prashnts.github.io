@@ -17,7 +17,7 @@ block prepend body
     //- the hero: the whole first screen; its logo over it, top left (a tune's credit appears under it)
     .limn-hero(data-model='/etc/limn-hero/limn242b' data-boards='/etc/limn-hero/boards' data-pcb='/etc/limn-hero/camboard.json' data-map='/etc/limn-hero/mapplot.json' data-card='/etc/limn-hero/cardplot.json' data-poster='/etc/limn-hero/poster.webp' data-alt='limn, a pen plotter with a toolchanger, drawing a card')
       .hero-overlay
-        h1 #[a.home(href='/') no-op /] limn
+        h1 #[a.home(href='/') no-op /] #[span.hero-name limn]
         p.subtitle plotter with toolchanger
         //- the film's chapters, filled by the hero (js/hero/index.coffee): each one starts it there
         nav.hero-demos(aria-label='demos' hidden)
@@ -49,7 +49,6 @@ block prepend body
         li: a(href='https://github.com/prashnts/limn/blob/master/THIRD_PARTY_MODELS.md') Third Party 3D Models
         li: a(href='https://www.printables.com/model/137147-ratrig-vcore-3-tool-changer') RatRig vcore-3 Tool Changer
         li: a(href='https://www.printables.com/model/734327-extruh-pen-plotter') ExtruH Pen Plotter
-        li: small Taiwan FamilyMart jingle ©, music: Yasushi Inada (稲田康) — #[a(href='https://www.family.com.tw/Marketing/zh') family.com.tw]
 
       h2 license
       p

@@ -62,18 +62,9 @@ timed = (text, oct = 0, amp = 8) ->
   out.end = t
   out
 
-# Family Mart's door chime as _SHAKE_FMART plays it (limn klipper/buzzer.cfg, the user's notes; 2026-12-10/11): the
-# melody (v1_motor) an octave down shaken in place on A (AMP 8, its end tapering), the bass moved on B and Z, and K,
-# the key lock, on the bass too, with no tool on: into its window first, the notes sweep it edge to edge, then back
-FM_V1 = 'D5:535:65,D5:535:65,B4:265:5,Cs5:130:5,D5:670:65,Cs5:210:60,Cs5:265:5,D5:174:5,Cs5:84:5,Gs5:174:5,' +
-        'Fs5:1164:65,D5:210:60,D5:265:5,Cs5:130:5,D5:400:65,@6,D5:400:5,Cs5:400:5,@4,B4:265:5,A4:1075:5'
-FM_V2 = 'D3:270:180,Fs3:270:180,A3:180:120,F3:257:171,A3:257:171,D4:170:114,E3:244:162,Gs3:244:162,' +
-        'B3:162:108,Cs4:255:170,Gs3:170:114,F3:170:114,Cs3:85:56,D3:257:171,Fs3:257:171,A3:170:114,' +
-        'E3:243:162,Gs3:243:162,R:270,A2:243:162,A2:150:255,A2:80:190'
-
-# K, the key lock's micro stepper: a full step 1/90 of limn's old K unit; fmart's bass ran it 3 -> 8.9 -> 6 units,
+# K, the key lock's micro stepper: a full step 1/90 of limn's old K unit; a tune's bass ran it 3 -> 8.9 -> 6 units,
 # 4.4 mm of rack (12-11). K_LOCK: one speed, no ramp, the whole stroke in 2 s (8 units/s since 12-13, ~720 Hz): the
-# drawn rack's 7.54 mm (0: open, 7.54: locked) in 2 s too. fmart's window here 1.9..5 mm, K going there at that speed
+# drawn rack's 7.54 mm (0: open, 7.54: locked) in 2 s too. A tune's window here 1.9..5 mm, K going there at that speed
 K_STEP = 4.4 / 824                              # mm a full step: the bass is 824 of them
 K_V = 7.54 / 2                                  # mm/s, the drawn rack
 K_WIN = [1.9, 5.0]
@@ -86,9 +77,6 @@ TUNES =
     A: score '@126 Bb2:.5 Eb3:.5 G3:.5 Bb3:1.5 G3:.5 Bb3:.5 | Eb4:1 F4:1 G4:1.5 F4:.5 | Eb4:1 C4:1 D4:1 Bb3:1 | Eb4:3:.95', 0.8
     B: score '@126 Eb3:2 Bb2:2 | Ab2:2 G2:2 | Ab2:2 Bb2:2 | Eb3:3:.95', 0.85
     Z: score '@126 G4:4 | Ab4:2 G4:2 | Ab4:2 F4:2 | G4:3 R:1', 0.9   # v3: Z's descant, kept within +-1 mm
-  fmart:
-    shake: timed FM_V1, -1
-    bass: timed FM_V2
   # the chirps a tool change ends with (MOTOR_CHIRP, shaken on A at AMP 4; limn klipper/buzzer.cfg)
   picked: {chirp: timed 'Bb4:70:10,Eb5:130', 0, 6}     # AMP 4 swings a third of AMP 8: louder here, by the user's ear
   returned: {chirp: timed 'Eb5:70:10,Bb4:130', 0, 6}
@@ -103,10 +91,16 @@ kSwept = (notes, t) ->                          # K at time t of the bass: swept
   f = run % (2 * w)
   K_WIN[0] + (if f > w then 2 * w - f else f)
 
-do (T = TUNES.fmart) ->                         # fmart's K: where its sweep ends, and the whole tune's length (s)
+# a tune played in place (_SHAKE_*: the melody shaken on A, the bass moved on B, Z and K), from its notes as
+# limn's macros write them: {shake, shakeOct, bass}
+inPlaceTune = (d) ->
+  T = {shake: timed(d.shake, d.shakeOct or 0), bass: timed(d.bass)}
+  throw new Error 'no notes' unless T.shake.length and T.bass.length
   T.end = Math.max T.shake.end, T.bass.end
-  T.kEnd = kSwept T.bass, T.end
+  T.kEnd = kSwept T.bass, T.end                 # K: where its sweep ends
   T.length = K_IN + T.end + K_IN * T.kEnd / K_WIN[0]
+  throw new Error 'bad timing' unless T.length > 0 and T.length < 60
+  T
 
 moved = (notes, t, full = FULL, reach = Infinity) ->   # a moved voice at time t: mm from where it began (each note
   pos = 0                                       # heads back toward there, as MOTOR_TUNE's do, and turns at its reach)
@@ -131,6 +125,10 @@ playing = (notes, t) ->                         # the note sounding at t, if any
 
 module.exports =
   kSpeed: K_V
+  ownTune: (d) ->                               # the visitor's own tune (index.coffee), for the key's shot
+    TUNES.own = inPlaceTune d
+    @own = {credit: d.credit or 'own tune'}
+
   soundOn: (ctx) ->
     @snd = new Sound ctx, {volume: VOLUME * (@volume ? 0.6)}
     ctx.suspend?() if @runs is false and not (ctx instanceof OfflineAudioContext)   # (paused: silent till it plays)
@@ -230,7 +228,7 @@ module.exports =
     @machine.Y = base.Y + (a - b) / 2
     @machine.Z = base.Z + moved(T.Z, t, Z_FULL, 1) if T.Z and base.Z?
 
-  inPlace: (T, t, base) ->                      # fmart, t real s in: K in, the tune, K out; the head moved by B only
+  inPlace: (T, t, base) ->                      # t real s in: K in, the tune, K out; the head moved by B only
     tt = t - K_IN
     back = K_IN * T.kEnd / K_WIN[0]
     kHz = K_V / K_STEP                          # K's way in and out, K_LOCK's speed

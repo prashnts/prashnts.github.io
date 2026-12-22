@@ -94,7 +94,6 @@ EASES =
     if u < 0.45 then 0.5 * smooth(u / 0.45) else 0.5 + 0.5 * snapIn((u - 0.45) / 0.55)
 
 CREDITS =                                       # what a tune is, in the corner while it plays (the user's words)
-  fmart: ['Taiwan FamilyMart jingle ©', 'music: Yasushi Inada (稲田康)', 'https://www.family.com.tw/Marketing/zh']
   fanfare: 'New Year fanfare'
 
 module.exports =
@@ -169,11 +168,11 @@ module.exports =
     s42 = @seat[1]                              # the black marker
     s44 = @seat[3]                              # the knife
     # the empty head: K as it is (the key turning in its keyhole), its motor in full (the FFC and its holder out of
-    # the way), then see-through: Family Mart's chime, K on the bass (only with no tool on, the key open), the
-    # melody shaken in place; it ends locked (in the toolhead camera chapter, after the marker's return)
-    keyShot = (s) => {label: 'key ♪', cam: {look: /Limn-Toolchanger-Head|plot-lock|plot-linear-gear/, yaw: 62, pitch: 22, fill: 0.62, hide: 'dock'}, steps: [
+    # the way), then see-through; with a tune of the visitor's own (sounds.coffee ownTune), that tune, K on the
+    # bass, the melody shaken in place; it ends locked (in the toolhead camera chapter, after the marker's return)
+    keyShot = (s) => {label: (if @own then 'key ♪' else 'key'), name: 'key', cam: {look: /Limn-Toolchanger-Head|plot-lock|plot-linear-gear/, yaw: 62, pitch: 22, fill: 0.62, hide: 'dock'}, steps: [
       ['move', back(s)], ['kshow', 1, 0.6], ['k', K_LOCK], ['wait', 0.3], ['k', K_OPEN], ['wait', 0.4],
-      ['ghost', 0.86, 0.8], ['wait', 0.3], ['tune', 'fmart'], ['wait', 0.4], ['k', K_LOCK],
+      ['ghost', 0.86, 0.8], ['wait', 0.3], (if @own then [['tune', 'own'], ['wait', 0.4]] else [])..., ['k', K_LOCK],
       ['wait', 0.2], ['ghost', 0, 0.7], ['kshow', 0, 0.6], ['move', @start]]}
     # the air's whole way, with the fan box's lid off: from under the paper through both blowers in series and out;
     # then the vacuum stops (the pen touch chapter's end)
@@ -560,7 +559,7 @@ module.exports =
           @pick step[1]
           @sfx 'snap'                           # the head's magnets seat the plate
       when 'tune'                               # a tune played as moves (sounds.coffee)
-        @credit = CREDITS[step[1]] if u < 1
+        @credit = (if step[1] is 'own' then @own.credit else CREDITS[step[1]]) if u < 1
         @tuneBase ?= {X: @machine.X, Y: @machine.Y, Z: @machine.Z}
         @tuneAt step[1], u, @tuneBase
         @tuneBase = null if u >= 1

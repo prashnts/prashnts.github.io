@@ -67,6 +67,7 @@ class Hero
     @rate = 1                                   # the visitor's speed: 1 real time (moves as limn makes them), 0.5 half
     @resize()
     window.addEventListener 'resize', => @resize()
+    @ownTune opts.tune if opts.tune             # a tune of the visitor's own, in the key's shot
     @film = new Film this, @shots(), @filmOpts()
     @filmLen = @film.length()
 
