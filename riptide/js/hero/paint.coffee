@@ -2,6 +2,15 @@
 # are printed in their PLA-CF green; the bed, the fan box and the LIT carrier are lava grey; engravings are filled
 # with paint. Plus the colours of what the page draws itself, and the part-name rules that go with them.
 
+# The user's filaments where the CAD's colour is close but off, measured on photos of the machine against the white paper
+# in them (2026-12-02, 12-14; the green, the yellow and the LED bar's lime measured right as they are): [CAD's, real]
+SLATE = [136, 148, 187]
+PLUM = [168, 127, 168]
+MATCH = [
+  [[100, 151, 205], SLATE], [[74, 134, 187], SLATE], [[62, 137, 177], SLATE]
+  [[167, 123, 205], PLUM], [[183, 152, 217], [184, 150, 184]]
+]
+GLOW = [198, 222, 190]                          # glow-in-the-dark green, by day
 GREEN = [145, 189, 113]                         # the user's PLA-CF green (from their CAD): what was white gets it
 STEEL = [176, 178, 184]
 LAVA = [78, 82, 88]                             # PLA-CF lava grey: the bed, the fan box, the LIT carrier
@@ -21,7 +30,11 @@ PAINT = [
 ]
 FILLS = [                                       # engravings filled with paint: [part, colour, depth mm]
   [/Composant5/, WHITE, 1.2]
-  [/Vacuum fan box lid/, MARK, 1.0]
+]
+MARKS = [                                       # markings (MARK_INK) in a colour of their own; the others: dark
+  [/Limn-Tool-Dock-Plate/, WHITE]
+  [/Vacuum fan box lid/, MARK]
+  [/Limn-Duct-Cover/, GLOW]
 ]
 MARK_INK = [1, 2, 3]                            # the model's stand-in for a marking engraved too shallow for an outline
 INKS = [[/Micron.*red/i, [204, 26, 31]], [/STABILO.*blue/i, [59, 79, 184]], [/Posca.*teal/i, [31, 138, 138]],   # each
@@ -82,5 +95,5 @@ LIT_PX = {touch: [0x91, 0x3A, 0x1B], idle: [0x13, 0x9, 0x5]}   # LIT's status pi
 module.exports = {GREEN, STEEL, LAVA, WHITE, MARK, KEEP, NOT_PLASTIC, PAINT, FILLS, INKS, GHOST, ALU, NICKEL, PAPER,
   PAPER_T, AIR, LIGHT, CELL, EXTRA_ID, CHROME, LED_ON, SWITCH, ROCKER, RIBBON, RIBBON_RED, CAT6, USBC, FR4, CLAD_CU, COPPER,
   RESIST, TIN, CHIP, LED_BODY, PHOSPHOR, CAP, FERRITE, ZERO_PCB, LENS, SPOT, CLAD_TOP, KAPTON, GAUGE, FOIL, TENSION,
-  SQUEEZE, LIT_PX, BLADE_OFF, BLADE_DOWN, BEND, TAPE, KSHOW, MARK_INK,
+  SQUEEZE, LIT_PX, BLADE_OFF, BLADE_DOWN, BEND, TAPE, KSHOW, MARK_INK, MARKS, MATCH,
   WIRE_BLACK, WIRE_YELLOW, WIRE_WHITE, WIRE_GREEN}

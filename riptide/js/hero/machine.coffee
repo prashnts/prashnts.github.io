@@ -7,7 +7,7 @@
 {Toon} = require 'toon'
 {Film} = require 'film'
 {GREEN, STEEL, KEEP, NOT_PLASTIC, PAINT, FILLS, INKS, GHOST, CELL, EXTRA_ID, PAPER_T, CLAD_TOP,
- BLADE_DOWN, BEND, KSHOW, MARK_INK} = require 'paint'
+ BLADE_DOWN, BEND, KSHOW, MARK_INK, MARKS, MATCH} = require 'paint'
 
 SWITCH_LIFT = 22 * Math.PI / 180                # K's switch lever, up on the rack (its proven climb, 12-12)
 LIFT = 220                                      # mm a head top (or the camera's parts) goes up, out of the shot, to
@@ -40,7 +40,7 @@ class Hero
     @gl = @canvas.getContext 'webgl2', {antialias: false, alpha: true, premultipliedAlpha: false}
     throw new Error 'no WebGL2' unless @gl
     @s = stream
-    @palette = @meta.palette
+    @palette = @meta.palette.map (c) -> (m[1] for m in MATCH when String(m[0]) is String(c))[0] or c
     @axes = @meta.axes
     @pose = @meta.pose
     @machine = {X: @pose.X, Y: @pose.Y, Z: @pose.Z}
@@ -340,7 +340,7 @@ class Hero
       emit = (sink, at) =>
         col = @palette[sink.pal]
         col = paint if paint and (whole or sink.pal is main)
-        col = scale (paint or mc), 0.3 if sink.pal is @inkPal    # a marking: as dark as the outlines (toon's ink)
+        col = ink if sink.pal is @inkPal
         if fill
           [lo, hi, nz] = sink.range()
           if hi <= top + 0.03 and lo >= top - fill.depth and (hi <= top - 0.03 or nz < 0.3)
@@ -359,6 +359,9 @@ class Hero
       rd.i = p.s
       decodePart rd, p.e, sink, emit
     @extrasBuild meshes
+      ink = scale (paint or mc), 0.3            # its markings: as dark as the outlines (toon's ink), or their own
+      for [re, c] in MARKS when re.test p.n
+        ink = c
     @markerBuild meshes                         # tool 42: the black marker
     @meshes = meshes
     @boxes = {}
