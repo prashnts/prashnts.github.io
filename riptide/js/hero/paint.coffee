@@ -10,6 +10,10 @@ MATCH = [
   [[100, 151, 205], SLATE], [[74, 134, 187], SLATE], [[62, 137, 177], SLATE]
   [[167, 123, 205], PLUM], [[183, 152, 217], [184, 150, 184]]
 ]
+AZURE = [98, 150, 232]
+BLACK = [44, 44, 48]
+RED = [196, 62, 54]
+YELLOW = [226, 190, 62]
 GLOW = [198, 222, 190]                          # glow-in-the-dark green, by day
 GREEN = [145, 189, 113]                         # the user's PLA-CF green (from their CAD): what was white gets it
 STEEL = [176, 178, 184]
@@ -26,7 +30,14 @@ NOT_PLASTIC = new RegExp('SteelRod|[Rr]od\\b|Shaft|[Dd]owel|^Belt|Belt\\d|Belt-M
 PAINT = [
   [/Vacuum bed body|Vacuum fan box|Limn-LIT-base/, LAVA]
   [/5mm stepper slider/, STEEL]                 # K's linear micro stepper: stainless, not printed
-  [/\/ Cutter Tool v\d/, ALU]                    # the knife's body: aluminium
+  [/\/ Cutter Tool v\d/, ALU]                    # the knife itself: aluminium
+  # printed again since in other filaments than the CAD's (the user's photos, 12-14)
+  [/Plot-Cutter-Tool.*\/ (SOLID006|Cutter-Bracket)$/, RED]      # the knife's holder
+  [/Plot-Tool-Dock-Item\d* \/ SOLID\d+$/, AZURE]
+  [/\/ ChainLink/, BLACK]
+  [/Limn-Tool-Dock-Holder-B|limn-middle-holder/, GREEN]          # the dock's legs
+  [/Limn-NFC-Top-Cover$/, BLACK]
+  [/Limn-NFC-Rail$/, SLATE]
 ]
 FILLS = [                                       # engravings filled with paint: [part, colour, depth mm]
   [/Composant5/, WHITE, 1.2]
@@ -35,6 +46,8 @@ MARKS = [                                       # markings (MARK_INK) in a colou
   [/Limn-Tool-Dock-Plate/, WHITE]
   [/Vacuum fan box lid/, MARK]
   [/Limn-Duct-Cover/, GLOW]
+  [/Limn-NFC-Rail/, YELLOW]                     # the tag reader's: its rail's hatching, its logo
+  [/Limn-NFC-Back/, GLOW]
 ]
 MARK_INK = [1, 2, 3]                            # the model's stand-in for a marking engraved too shallow for an outline
 INKS = [[/Micron.*red/i, [204, 26, 31]], [/STABILO.*blue/i, [59, 79, 184]], [/Posca.*teal/i, [31, 138, 138]],   # each
