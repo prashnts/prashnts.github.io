@@ -10,6 +10,8 @@
  BLADE_DOWN, BEND, KSHOW, MARK_INK, MARKS, MATCH} = require 'paint'
 
 SWITCH_LIFT = 22 * Math.PI / 180                # K's switch lever, up on the rack (its proven climb, 12-12)
+WIDE = {look: 'machine', yaw: 118, pitch: 50, fill: 0.96}   # the visitor's wide view, and s to get there
+WIDE_S = 1.2
 LIFT = 220                                      # mm a head top (or the camera's parts) goes up, out of the shot, to
                                                 # come off or go on: solid all the way, no fade
 RACK_LOCKED = 7.54                              # K (mm, story's K_LOCK) at the STEP's rack: its -X end, the only way it
@@ -60,6 +62,7 @@ class Hero
     @highlight = -1
     @cam = {at: centre(@world), yaw: 112, pitch: 44, zoom: @size * 0.4}
     @level = START
+    @wideAt = 0                                 # 1: the visitor's wide view
     @clock = 0
     @pace = PACE
     @hurry = false                              # the visitor's 'fast': this tool change only (story's `after`)
@@ -97,11 +100,33 @@ class Hero
       @cam = @film.run @clock
       @live = false
     @hear (if @paused then 0 else dt)
+    @widen dt
     @orbit?.apply @cam, dt
     @draw()
     @onTick?()
     @shown()
     @el.dataset.ready ?= 1
+
+  # the visitor's wide view: the whole machine from one place, whatever the shots do (nothing left out of it)
+  setWide: (on_) ->
+    @wideOn = on_
+    @orbit?.stay = on_                          # there a turn by hand stays
+    @player?.poke()
+
+  widen: (dt) ->
+    to = if @wideOn then 1 else 0
+    @wideAt = if dt > 0 then @wideAt + Math.max(-dt / WIDE_S, Math.min(dt / WIDE_S, to - @wideAt)) else to
+    return unless @wideAt > 0
+    w = smooth @wideAt
+    c = @target WIDE, 0
+    turn = ((c.yaw - @cam.yaw + 180) % 360 + 360) % 360 - 180   # the short way round
+    @cam =
+      at: [0, 1, 2].map (a) => @cam.at[a] + (c.at[a] - @cam.at[a]) * w
+      yaw: @cam.yaw + turn * w
+      pitch: @cam.pitch + (c.pitch - @cam.pitch) * w
+      zoom: @cam.zoom + (c.zoom - @cam.zoom) * w
+      hide: if w < 1 then @cam.hide else null
+      cf: (@cam.cf ? 1) * (1 - w)
 
   shown: (now = false) ->                       # the first frame drawn: the canvas fades in over the page's baked
     return if @isShown                          # first frame, which then goes (it would show through the canvas)
@@ -142,6 +167,11 @@ class Hero
 
   # -- a frame ---------------------------------------------------------------------------------------------------------
   draw: ->
+    solo = @cellSolo
+    @cellSolo = solo * (1 - @wideAt) if solo    # (the wide view: the load cell shown in its place, not alone)
+    try @frameDraw() finally @cellSolo = solo
+
+  frameDraw: ->
     T = @transforms()
     @ledsTick() unless @probing
     toon = @toon
@@ -329,6 +359,9 @@ class Hero
       for [re, c] in @marks when re.test name   # inspection: marked parts in their colour (glowing if solid)
         paint = c
         whole = true
+      ink = scale (paint or mc), 0.3            # its markings: as dark as the outlines (toon's ink), or their own
+      for [re, c] in MARKS when re.test p.n
+        ink = c
       fill = null
       for [re, c, depth] in FILLS when re.test p.n
         fill = {c, depth}
@@ -359,9 +392,6 @@ class Hero
       rd.i = p.s
       decodePart rd, p.e, sink, emit
     @extrasBuild meshes
-      ink = scale (paint or mc), 0.3            # its markings: as dark as the outlines (toon's ink), or their own
-      for [re, c] in MARKS when re.test p.n
-        ink = c
     @markerBuild meshes                         # tool 42: the black marker
     @meshes = meshes
     @boxes = {}

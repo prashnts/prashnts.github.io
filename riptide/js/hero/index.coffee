@@ -98,6 +98,20 @@ load = (el) ->
   hero.orbit = new Orbit hero.canvas, {free: true}   # the page's model has every side (limn242b, not culled)
   hero.player = new Player el, hero, {autoplay: el.dataset.autoplay isnt 'false'}
   hero.orbit.onMove = -> hero.player.poke()
+  # the whole machine all the while, instead of the shots' close-ups; kept for the next visit
+  wide = hero.player.addButton '', 'whole machine', -> setWide not hero.wideOn
+  wide.className = 'hero-wide'
+  wide.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.5" style="display: block; margin: auto"><path d="M2 5.5V2h3.5M10.5 2H14v3.5M14 10.5V14h-3.5M5.5 14H2v-3.5"/>' +
+    '<rect x="5.5" y="6" width="5" height="4"/></svg>'
+  setWide = (on_) ->
+    hero.setWide on_
+    wide.setAttribute 'aria-pressed', on_
+    wide.title = wide.ariaLabel = if on_ then 'follow the film' else 'whole machine'
+    wide.style.background = if on_ then '#333' else 'rgba(255,255,255,0.8)'
+    wide.style.color = if on_ then '#fff' else '#333'
+    try localStorage.setItem 'limn-wide', if on_ then 1 else 0 catch then null
+  setWide (try localStorage.getItem('limn-wide') catch then null) is '1'
   # the sound: off until asked (browsers start sound only from a click or a drag); 0 is off; ♪ toggles
   last = 0.6
   volume = (v) ->

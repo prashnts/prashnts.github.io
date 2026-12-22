@@ -12,6 +12,7 @@ class Orbit
     @rest = opts.rest ? (if @free then 6 else 3)   # s after letting go before it eases back
     @yaw = @pitch = 0
     @held = false
+    @stay = false                               # true: it does not ease back
     @idle = 0
     @el.style.cursor = 'grab'
     @el.style.touchAction = 'pan-y'
@@ -41,7 +42,7 @@ class Orbit
   apply: (cam, dt) ->
     unless @held
       @idle += dt
-      if @idle > @rest
+      if @idle > @rest and not @stay
         @yaw = ((@yaw + 180) % 360 + 360) % 360 - 180   # back the short way round
         k = Math.exp(-dt / 1.1)
         @yaw *= k
