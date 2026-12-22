@@ -8,6 +8,11 @@
 {partBox} = require 'cadstream'
 {NICKEL, PAPER, PAPER_T, EXTRA_ID, CHROME, LED_ON, SWITCH, ROCKER, KSHOW} = require 'paint'
 
+ROW = [-84, -42, 0, 42, 84]                     # the magnets' middles, [x, y, long side along y]: a row at the
+BED_MAGNETS = [].concat ([x, y, false] for x in ROW for y in [-56.3, 108.3])..., [[-116.5, 13.5, true], [116.5, 13.5, true]]
+FRAME_MAGNETS = [].concat ([x, y, false] for x in ROW when y > 0 or x < 84 for y in [-56.3, 108.3])...,   # (its pogo
+  [[-115.3, 13.5, true], [115.3, 13.5, true]]                                                             # block there)
+
 module.exports =
   extrasBuild: (meshes) ->                      # screws, magnets, bearings, pulleys; the sheet of paper
     X = @meta.extras or {}
@@ -28,6 +33,12 @@ module.exports =
           lathe m, x.a, d, [[0, 0], [0, x.r], [length(sub x.b, x.a), x.r], [length(sub x.b, x.a), 0]], NICKEL, id, b, 14
         when 'bearing' then put s, bearing
         when 'pulley' then put s, gt2Pulley
+    # the magnets that hold the A5 frame down (10 x 5 x 1), in the bed's pockets and in the frame's, 0.2 under flush
+    for [g, z, list] in [['frame', 0.5, BED_MAGNETS], ['a5', 1.9, FRAME_MAGNETS]] when meshes[g]
+      for [x, y, along] in list
+        h = if along then [2.5, 5] else [5, 2.5]
+        boxMesh meshes[g], [x - h[0], y - h[1], z], [x + h[0], y + h[1], z + 1], NICKEL, (if @probing then 0 else EXTRA_ID + n), 1.2
+        n += 2
     @powerBuild meshes
     # the paper: A5 across the frame's window, on the bed
     frame = (p for p in @meta.parts when p.n is 'Composant5')[0]

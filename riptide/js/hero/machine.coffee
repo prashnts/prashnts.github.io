@@ -158,6 +158,7 @@ class Hero
               r: [(w[1][0] - w[0][0]) * 0.62, (w[1][1] - w[0][1]) * 0.62]}
     toon.frame @cam, @size, ((tn, without) => @scene tn, T, (if without then @cam.hide else null)), ground
     @insetUpdate() unless @probing              # the aligned plot's screen, over the film
+    @kissUpdate() unless @probing               # the kiss cut's panel
     if @isShown                                 # between chapters: the film fades out to the page and back
       o = Math.round(1000 * (1 - smooth(@fade or 0))) / 1000
       @canvas.style.opacity = o if o isnt @shownOpacity
@@ -632,6 +633,8 @@ class Hero
         return [sub(@paperAt, [108, 76, 0]), add(@paperAt, [108, 76, 36])]
       when look is 'clad' then return @pcbBox 'clad'
       when look is 'tip' then return @pcbBox 'tip'
+      when look is 'kiss' then return @kissBox()     # the knife's long cut over the traces
+      when look is 'boards' then return @pcbBox 'boards'   # both boards, wired
       when look is 'strokes' then return @strokesBox()   # the marker's first strokes on the clad
       when look is 'strip' then return @stripBox()   # the XY strip's square A on the A5 frame
       when look is 'map' then return @mapBox()       # the aligned plot's map on the sheet
@@ -682,7 +685,7 @@ Object.defineProperties Hero::,                 # where the film is (tools read 
   shot: get: -> @film.shot
   stepAt: get: -> @film.stepAt
 
-for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink', 'sounds', 'pcb', 'cell', 'strip', 'mapplot', 'cardplot', 'pens', 'touches', 'boards']
+for name in ['story', 'extras', 'chain', 'hat', 'effects', 'ink', 'sounds', 'pcb', 'kisscut', 'peel', 'wires', 'cell', 'strip', 'mapplot', 'cardplot', 'pens', 'touches', 'boards']
   Object.assign Hero::, require(name)
 
 module.exports = {Hero}

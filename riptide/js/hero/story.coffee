@@ -84,12 +84,13 @@ K_LOCK = 7.54                                   # the key a quarter turn on (the
 K_HALF = K_LOCK / 2                             # a pick's lock 1 stops here, on its middle detent (rack v3, 12-12)
 TWEENS = ['mesh', 'ghost', 'vac', 'lid', 'a5', 'paper', 'air', 'lamp', 'scan', 'lock', 'cell',
           'lapse', 'etch', 'cut', 'parts', 'flyMain', 'flyHead', 'top21', 'mod', 'top242', 'coverSee', 'spot',  # (pcb)
-          'kapton', 'klapse', 'peel', 'flat',
+          'kapton', 'klapse', 'peel', 'flat', 'kiss', 'wires', 'wireSee',
           'cellSee', 'gaugeSpot', 'bumperSee', 'press', 'cellSolo', 'found', 'kshow',
           'ui', 'uiBig', 'stitch', 'place', 'cursor', 'mlapse',                                     # (mapplot)
           'hand',                                                                                   # (cardplot)
           'fade']                                                                                   # (between chapters)
 EASES =
+  steady: (u) -> u
   frame: (u) ->                                 # the A5 frame set down on its top edge, then swung down: a snap
     if u < 0.45 then 0.5 * smooth(u / 0.45) else 0.5 + 0.5 * snapIn((u - 0.45) / 0.55)
 
@@ -108,7 +109,7 @@ module.exports =
   # [mm, mm/s] the last mm slower}; s instead: a move timed by hand, the probe's); `up`: Z only if higher; a move with `pen` (the tip's height over the paper, mm) is in the sheet's
   # coordinates: X, Y where the carried pen's tip lands, Z from its length (`top`: the tip's height over the A5
   # frame's top, strip.coffee; spec.say: a caption while it runs); ['line', [[x, y]...], mm/s] pen down
-  # along a path (sheet coordinates); ['k', mm] K to there at K_LOCK's speed (K_OPEN, K_LOCK); ['drop', slot], ['pick', slot], ['ghost', 0..1, s],
+  # along a path (sheet coordinates; step[4]: the kiss cut, its panel follows); ['k', mm] K to there at K_LOCK's speed (K_OPEN, K_LOCK); ['drop', slot], ['pick', slot], ['ghost', 0..1, s],
   # ['cell', 0..1, s] (the load cell feels the touch), ['lamp' | 'scan' | 'lock', 0..1, s] (the tool camera),
   # ['wait', s], ['clear'], ['focus', slot] (the 'slot' camera's slot). Film (lib/film) plays the waits and the tweens.
   # A shot's label names it on the timeline (the same label twice in a row: one stretch).
@@ -185,6 +186,8 @@ module.exports =
     # the LED board and the camera tip under the carriage
     first = @firstCut?()
     knifeAt = if first then @knifePath(first) else null
+    kissAt = if @kissLine then @knifePath(@kissLine) else null   # one long cut over the traces, slow (kisscut)
+    kissCam = {look: 'kiss', yaw: 112, pitch: 38, fill: 0.8, hide: 'dock'}
     # the aligned plot (mapplot.coffee): a sheet with a map printed on it; on a screen over the film, Scan: the tool
     # camera takes the sheet picture by picture, the screen stitches them; the drawing goes over the scan; Plot: the
     # teal Posca (43), then the black marker (42) draw it on the print, lined up; tool changes and plots time-lapsed
@@ -297,20 +300,29 @@ module.exports =
         if knifeAt then [['move', {X: knifeAt[0][0], Y: knifeAt[0][1], pen: 3}]] else [])}
       {label: 'cut', cam: {look: 'knife', yaw: 112, pitch: 34, fill: 0.7, hide: 'dock'}, steps: (if knifeAt then [
         ['blade', first[0], first[1]], ['move', {pen: 0}], ['line', knifeAt, 2], ['move', {pen: 1.2}]] else [])}
+      # a kiss cut: a straight side over five traces, the same cut from the side and its force beside it (kisscut)
+      (if kissAt then [{label: 'kiss cut', cam: kissCam, steps: [
+        ['move', {X: kissAt[0][0], Y: kissAt[0][1], pen: 1.2}], ['blade', @kissLine[0], @kissLine[1]], ['kiss', 1, 0.4],
+        ['wait', 0.3], ['move', {pen: 0}], ['wait', 0.2], ['line', kissAt, 1, false, true], ['wait', 0.7],
+        ['move', {pen: 1.2}], ['kiss', 0, 0.4]]}] else [])...
       {label: 'cut', cam: {look: 'clad', yaw: 204, pitch: 56, fill: 0.92, sway: 4}, steps: [
         ['klapse', 1, 6], ['move', {pen: 8}]]}
       {label: 'return', cam: dockCam, steps: change returnAt(s44, 3).concat([['move', @start]])}
-      # the excess peeled off by hand: the windows come off, the pads show; then the boards are cut out, the parts go on
-      {label: 'peel', cam: cladCam, steps: [
-        ['wipe'], ['peel', 1, 2.4], ['wait', 0.3], ['cut', 1, 1.0], ['parts', 1, 2.6], ['wait', 0.8]]}
+      # the excess peeled off by hand: the window of the kiss cut close (the traces under it whole), then the others;
+      # the boards are cut out, the parts go on, then the wires between them
+      {label: 'peel', cam: {look: 'kiss', yaw: 236, pitch: 40, fill: 0.72}, steps: [
+        ['wait', 1.1], ['wipe'], ['peel', @peelFirst(), 1.8, 'steady'], ['wait', 0.5]]}
+      {label: 'peel', cam: {look: 'clad', yaw: 236, pitch: 46, fill: 1.0}, steps: [['peel', 1, 4.2, 'steady'], ['wait', 0.4]]}
+      {label: 'parts', cam: cladCam, steps: [['cut', 1, 1.0], ['parts', 1, 2.6], ['wait', 0.4]]}
+      {label: 'wires', cam: {look: 'boards', yaw: 236, pitch: 50, fill: 0.92}, steps: [['wires', 1, 3.0], ['wait', 0.7]]}
       # limn 2.1's top goes up and away, the camera's parts come down, the main board goes in its tray, today's top
       # comes down over it
       {label: 'install', cam: {look: /Head top v3 - Tray|Top Cover \(limn 2\.1\)|Limn-Z42-Motor-Base/, yaw: 206, pitch: 62, fill: 0.55}, steps: [
-        ['top21', 0, 1.0], ['mod', 1, 0.9], ['flyMain', 1, 2.2], ['wait', 0.6], ['top242', 1, 1.1], ['wait', 0.6]]}
+        ['wireSee', 0, 0.4], ['top21', 0, 1.0], ['mod', 1, 0.9], ['flyMain', 1, 2.2], ['wait', 0.6], ['top242', 1, 1.1], ['wait', 0.6]]}
       # the LED board and the camera under the carriage, in its mount: the camera is the small black tip; its four
       # LEDs light
       {label: 'camera', cam: {look: 'tip', yaw: 150, pitch: -32, fill: 0.7, hide: 'under'}, steps: [
-        ['flyHead', 1, 2.4], ['spot', 1, 0.4], ['wait', 1.8], ['lamp', 1, 0.4], ['wait', 1.0], ['lamp', 0, 0.4],
+        ['flyHead', 1, 2.4], ['wireSee', 1, 0.4], ['spot', 1, 0.4], ['wait', 1.8], ['lamp', 1, 0.4], ['wait', 1.0], ['lamp', 0, 0.4],
         ['spot', 0, 0.3]]}
       {label: 'sheet out', cam: sheetCam, steps: [
         ['a5', 1, 1.6], ['paper', -1, 2.0], ['clear'], ['paper', 1, 0.01]]}
@@ -539,6 +551,7 @@ module.exports =
         @machine.Y = lerp(a[1], b[1], w) - sh.Y
         @machine.Z = @zFor 0
         @inLine = u < 1 and not @carried?.knife # a pen: its ink laid along the path itself, however few the frames
+        @kissD = d if step[4]                   # (kisscut's panel)
         @lineInk pts, @lineDist, d, step[3] unless @carried?.knife   # (the knife's point trails: traced)
       when 'k'                                  # K: one speed, no ramp (K_LOCK's ACCEL 0); past its stop the motor
         run = u * K_LOCK                        # turns on (slips), its note goes on

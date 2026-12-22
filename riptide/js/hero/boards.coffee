@@ -29,6 +29,9 @@ module.exports =
         for j in [0...s.t.length] by 6
           mesh.tri s.t[j], s.t[j + 1], s.t[j + 2], s.t[j + 3], s.t[j + 4], s.t[j + 5], col, FIRST_ID + k, bias, 0
         return
+    if meshes.zero                              # the camera board's own (pcb draws it with that board)
+      @pcbGl?.zero = upload @gl, meshes.zero
+      delete meshes.zero
     full = ({name: "full:#{g}", draw: upload(@gl, m)} for g, m of meshes)
     @groups = (g for g in @groups when not g.name.startsWith 'box:').concat full
     @player?.poke()

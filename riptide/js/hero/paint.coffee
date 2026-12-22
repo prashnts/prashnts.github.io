@@ -66,6 +66,10 @@ KAPTON = [214, 138, 34]                         # polyimide tape, amber, see-thr
 BLADE_OFF = 0.5                                 # mm the knife's point trails its axis (knife.weigh's tip)
 BLADE_DOWN = 0                                  # mm the blade's point below its shank's lowest (the CAD has it)
 TAPE = [230, 216, 168]                          # masking tape (the clad held to the sheet)
+WIRE_BLACK = [30, 30, 33]                       # the boards' wires: the ribbon, the camera's cable and its cores
+WIRE_YELLOW = [232, 200, 52]
+WIRE_WHITE = [238, 238, 232]
+WIRE_GREEN = [142, 188, 140]
 # the load cell: its strain gauges (BF350: polyimide backing, a foil grid, two tabs), lit by the strain they feel
 GAUGE = [150, 84, 30]
 FOIL = [222, 170, 96]
@@ -77,4 +81,5 @@ LIT_PX = {touch: [0x91, 0x3A, 0x1B], idle: [0x13, 0x9, 0x5]}   # LIT's status pi
 module.exports = {GREEN, STEEL, LAVA, WHITE, MARK, KEEP, NOT_PLASTIC, PAINT, FILLS, INKS, GHOST, ALU, NICKEL, PAPER,
   PAPER_T, AIR, LIGHT, CELL, EXTRA_ID, CHROME, LED_ON, SWITCH, ROCKER, RIBBON, RIBBON_RED, CAT6, USBC, FR4, CLAD_CU, COPPER,
   RESIST, TIN, CHIP, LED_BODY, PHOSPHOR, CAP, FERRITE, ZERO_PCB, LENS, SPOT, CLAD_TOP, KAPTON, GAUGE, FOIL, TENSION,
-  SQUEEZE, LIT_PX, BLADE_OFF, BLADE_DOWN, BEND, TAPE, KSHOW}
+  SQUEEZE, LIT_PX, BLADE_OFF, BLADE_DOWN, BEND, TAPE, KSHOW,
+  WIRE_BLACK, WIRE_YELLOW, WIRE_WHITE, WIRE_GREEN}

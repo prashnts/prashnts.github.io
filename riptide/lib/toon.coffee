@@ -19,12 +19,13 @@ layout(location=3) in float aPart;
 layout(location=4) in vec2 aExtra;
 uniform mat4 uVP, uModel;
 uniform float uBias;
-out vec3 vNor, vCol, vW;
+out vec3 vNor, vCol, vW, vO;
 flat out float vPart, vFx;
 void main() {
   vW = (uModel * vec4(aPos, 1.0)).xyz;
   gl_Position = uVP * vec4(vW, 1.0);
   gl_Position.z -= aExtra.x * uBias * gl_Position.w;   // small parts win coplanar faces: no flicker
+  vO = aPos;
   vNor = mat3(uModel) * aNor;
   vCol = aCol;
   vPart = aPart;
@@ -33,7 +34,7 @@ void main() {
 
 GEO_FS = '''#version 300 es
 precision highp float;
-in vec3 vNor, vCol, vW;
+in vec3 vNor, vCol, vW, vO;
 flat in float vPart, vFx;
 uniform vec4 uCut;                                 // keeps what has dot(uCut.xyz, p) + uCut.w >= 0 (cut())
 uniform vec3 uLight, uFill, uView;
@@ -42,8 +43,32 @@ uniform float uHi, uHiAmt, uAlpha;
 uniform vec3 uHiCol;
 uniform bool uProbe;
 uniform vec3 uLamp[5];
+uniform vec3 uShine;                               // the light sanded metal shines in, a point
 layout(location=0) out vec4 oCol;
 layout(location=1) out vec4 oInfo;
+float hash(vec2 p) {
+  p = fract(p * vec2(0.4438, 0.4414));
+  p += dot(p, p.yx + 19.19);
+  return fract((p.x + p.y) * p.x * 7.13);
+}
+float scratch(vec2 p, float a, float w, float len) {   // fine lines along the angle a, w wide, about len long, each
+  vec2 q = vec2(p.x * cos(a) + p.y * sin(a), (p.y * cos(a) - p.x * sin(a)) / w);   // lighter or darker (-1..1);
+  float row = floor(q.y);                             // gone where they are finer than a pixel (no shimmer)
+  float v = hash(vec2(floor(q.x / len + 9.0 * hash(vec2(row, 3.0))), row)) * 2.0 - 1.0;
+  return v * (1.0 - smoothstep(0.45, 1.3, fwidth(q.y)));
+}
+vec3 sanded(vec3 c, vec3 n, vec2 p, float k) {     // copper sanded one way, then across: its shine is two wide soft bars,
+  vec2 s = vec2(0.6 * scratch(p, 0.62, 0.14, 7.0) + 0.6 * scratch(p, 0.68, 0.42, 19.0),    // square to the scratches,
+                0.6 * scratch(p, -0.66, 0.14, 7.0) + 0.6 * scratch(p, -0.72, 0.42, 19.0));  // barely broken up by them: a satin, not lines
+  vec3 h = normalize(normalize(uShine - vW) - uView);
+  float a = dot(h, vec3(0.80, 0.60, 0.0)) + 0.012 * s.x;
+  float b = dot(h, vec3(0.78, -0.62, 0.0)) + 0.012 * s.y;
+  float bars = exp(-a * a * 45.0) + exp(-b * b * 45.0);
+  float lobe = pow(abs(dot(n, h)), 24.0);
+  float worn = sin(p.x * 0.31 + 1.7 * sin(p.y * 0.23)) * sin(p.y * 0.37 + 1.3 * sin(p.x * 0.17));   // not even
+  c *= 1.0 + k * (0.014 * (s.x + s.y) + 0.02 * worn);
+  return c + k * vec3(0.15, 0.135, 0.115) * lobe * bars * (0.8 + 0.1 * (s.x + s.y));
+}
 void main() {
   if (dot(uCut.xyz, vW) + uCut.w < 0.0) discard;
   vec3 n = normalize(vNor);
@@ -57,7 +82,8 @@ void main() {
   vec3 c = mix(vCol, vec3(1.0), 0.05) * l * rim;
   float tone = l * rim;
   if (vFx > 0.5 && vFx < 1.5) c = vCol;                                   // glows
-  if (vFx > 1.5) c = mix(vCol * tone, uLamp[int(vFx - 1.5)], 0.85);       // lit by lamp k (effect 2 + k)
+  if (vFx > 7.5) c = sanded(c, n, vO.xy, vFx > 8.5 ? 0.6 : 1.0);           // sanded copper (9: less, etched since)
+  else if (vFx > 1.5) c = mix(vCol * tone, uLamp[int(vFx - 1.5)], 0.85);       // lit by lamp k (effect 2 + k)
   if (abs(vPart - uHi) < 0.5) c = mix(c, uHiCol, uHiAmt);
   oCol = vec4(c, uAlpha);
   vec3 nv = uViewRot * n;
@@ -153,6 +179,7 @@ class Toon
     @fill = opts.fill or unit [-0.5, 0.7, -0.3]
     @lamps = new Float32Array 15                # the colours of lamps 0..4 (effect 2 + k)
     @hi = {part: -1, col: [1, 0.85, 0.3], amt: 0.45}   # one part tinted (inspection, a sensor feeling)
+    @shine = [0, 0, 0]                          # what sanded metal lies round (effects 8, 9): it shines there
     @geo = compile @gl, GEO_VS, GEO_FS
     @post = compile @gl, POST_VS, POST_FS
 
@@ -227,6 +254,8 @@ class Toon
     gl.uniform1f u.uAlpha, 1
     gl.uniform4f u.uCut, 0, 0, 0, 1
     gl.uniform3fv u.uLamp, @lamps
+    gl.uniform3fv u.uShine, add(@shine, scale(unit([0.1 - dir[0], 0.06 - dir[1], dir[2]]), 110))   # a lamp across from
+                                                # the eye: a flat face shines round @shine from wherever it is seen
     scene this, without
     gl.bindVertexArray null
 

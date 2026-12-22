@@ -1,6 +1,7 @@
 # glmesh: triangles built on the CPU, then handed to WebGL2. Every vertex carries a position, a normal, a colour
 # (bytes), a part id (outlines are drawn where it changes) and two extras: a depth bias (coplanar faces: the larger
-# bias wins) and an effect number for the shader (0 plain, 1 glows, 2 + k takes light k).
+# bias wins) and an effect number for the shader (0 plain, 1 glows, 2 + k takes light k (0..4),
+# 8 sanded copper, 9 less so).
 #
 #   m = new Mesh; m.tri a, b, c, na, nb, nc, colour, part; d = upload gl, m     -> {vao, count, colours}
 #   dyn = new Dyn gl; dyn.set m                                                   (rebuilt every frame)

@@ -44,6 +44,15 @@ M4 =
     new Float32Array [1 / hw, 0, 0, 0, 0, 1 / hh, 0, 0, 0, 0, -2 / (far - near), 0,
       0, 0, -(far + near) / (far - near), 1]
 
+xf = (m, p) ->                                  # a point through a matrix
+  [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+   m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]]
+
+unrigid = (m) ->                                # the inverse of a turn and a shift
+  t = [m[12], m[13], m[14]]
+  new Float32Array [m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0,
+    -dot([m[0], m[1], m[2]], t), -dot([m[4], m[5], m[6]], t), -dot([m[8], m[9], m[10]], t), 1]
+
 boxOfPoints = (p, n = p.length / 3) ->          # the box of n points in a flat [x, y, z, ...] array
   lo = [Infinity, Infinity, Infinity]
   hi = [-Infinity, -Infinity, -Infinity]
@@ -89,5 +98,5 @@ easeOut = (t) ->                                # a little past, then back: the 
 
 snapIn = (t, k = 2.4) -> Math.min(1, Math.max(0, t) ** k)   # faster and faster, then stops: a magnet's pull
 
-module.exports = {IDENT, sub, add, scale, dot, cross, length, unit, perp, lerp, M4, boxOfPoints, centre, union, span,
+module.exports = {IDENT, sub, add, scale, dot, cross, length, unit, perp, lerp, M4, xf, unrigid, boxOfPoints, centre, union, span,
   basis, smooth, easeOut, snapIn}
